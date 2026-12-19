@@ -1,0 +1,51 @@
+// HTTP-клієнт: access-токен лише в пам'яті, refresh-токен у httpOnly cookie.
+
+const BASE = "/api/v1";
+let accessToken: string | null = null;
+let refreshing: Promise<boolean> | null = null;
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+export const setToken = (token: string | null) => { accessToken = token; };
+
+/** Один спільний запит на оновлення: refresh-токен одноразовий. */
+export function refreshSession(): Promise<boolean> {
+  refreshing ??= fetch(`${BASE}/auth/refresh`, { method: "POST" })
+    .then(async (r) => {
+      accessToken = r.ok ? (await r.json()).access_token : null;
+      return r.ok;
+    })
+    .catch(() => false)
+    .finally(() => { refreshing = null; });
+  return refreshing;
+}
+
+async function send(path: string, method: string, body?: unknown, retry = true): Promise<Response> {
+  const headers: Record<string, string> = {};
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const response = await fetch(BASE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (response.status === 401 && retry && accessToken && (await refreshSession())) {
+    return send(path, method, body, false);
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new ApiError(response.status, data?.error?.message ?? "Сервер недоступний. Спробуйте ще раз.");
+  }
+  return response;
+}
+
+export async function api<T = unknown>(path: string, method = "GET", body?: unknown): Promise<T> {
+  const response = await send(path, method, body);
+  return (response.status === 204 ? undefined : await response.json()) as T;
+}
+
+export async function download(path: string, filename: string) {
+  const url = URL.createObjectURL(await (await send(path, "GET")).blob());
+  Object.assign(document.createElement("a"), { href: url, download: filename }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

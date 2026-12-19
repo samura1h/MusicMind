@@ -1,0 +1,69 @@
+from fastapi import APIRouter
+from sqlalchemy import select
+
+from app.core.deps import DB, CurrentUser, OptionalUser, Writer
+from app.core.errors import AppError, not_found
+from app.models import Follow, Rating, Review, User
+from app.schemas import ProfilePatch
+from app.services import serialize, snapshot
+
+router = APIRouter(tags=["users"])
+
+
+async def _user(db: DB, username: str) -> User:
+    user = await db.scalar(select(User).where(User.username == username))
+    if user is None:
+        raise not_found("Такого користувача немає")
+    return user
+
+
+@router.get("/snapshot")
+async def get_snapshot(db: DB, user: OptionalUser):
+    """All data the SPA needs for rendering."""
+    return await snapshot.build(db, user)
+
+
+@router.patch("/users/me")
+async def patch_me(data: ProfilePatch, user: Writer, db: DB):
+    if data.username and data.username != user.username:
+        if await db.scalar(select(User.id).where(User.username == data.username)):
+            raise AppError(409, "username_taken", "Такий нікнейм уже зайнятий")
+    for key, value in data.model_dump(exclude_none=True).items():
+        setattr(user, key, value)
+    await db.commit()
+    return serialize.user(user)
+
+
+@router.get("/users/{username}")
+async def profile(username: str, db: DB):
+    return serialize.user(await _user(db, username))
+
+
+@router.post("/users/{username}/follow", status_code=204)
+async def follow(username: str, me: Writer, db: DB):
+    other = await _user(db, username)
+    if other.id == me.id:
+        raise AppError(422, "self_follow", "Не можна підписатися на себе")
+    await db.merge(Follow(follower_id=me.id, followee_id=other.id))
+    await db.commit()
+
+
+@router.delete("/users/{username}/follow", status_code=204)
+async def unfollow(username: str, me: Writer, db: DB):
+    row = await db.get(Follow, (me.id, (await _user(db, username)).id))
+    if row:
+        await db.delete(row)
+        await db.commit()
+
+
+@router.get("/feed")
+async def feed(me: CurrentUser, db: DB):
+    followed = select(Follow.followee_id).where(Follow.follower_id == me.id)
+    ratings = await db.scalars(select(Rating).where(Rating.user_id.in_(followed), Rating.target_type == "album")
+                               .order_by(Rating.updated_at.desc()).limit(20))
+    reviews = await db.execute(select(Review, Rating.score).join(Rating, Rating.id == Review.rating_id)
+                               .where(Review.user_id.in_(followed), Review.is_hidden.is_(False))
+                               .order_by(Review.created_at.desc()).limit(20))
+    items = [{"kind": "rating", **serialize.rating(r)} for r in ratings]
+    items += [{"kind": "review", **serialize.review(r, score)} for r, score in reviews]
+    return sorted(items, key=lambda x: x["date"], reverse=True)[:20]

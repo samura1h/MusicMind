@@ -1,0 +1,108 @@
+import { useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { ListMusic } from "lucide-react";
+import { albumsById, useDb } from "@/api/db";
+import { useApp } from "@/store/app";
+import { AlbumCard, ReviewCard } from "@/components/cards";
+import { Cover } from "@/components/Cover";
+import { NewList } from "@/components/AddToList";
+import { Avatar, Button, EmptyState, Segmented } from "@/components/ui";
+import { count, date, percent } from "@/lib/format";
+import NotFound from "./NotFound";
+
+type Tab = "ratings" | "reviews" | "lists";
+
+export default function ProfilePage() {
+  const { username = "" } = useParams();
+  const db = useDb();
+  const user = db.user(username);
+  const toggleFollow = useApp((s) => s.toggleFollow);
+  const [tab, setTab] = useState<Tab>("ratings");
+  if (!user) return <NotFound />;
+
+  const isMe = user.id === db.me.id;
+  const ratings = db.ratingsOf(user.id).slice().sort((a, b) => b.score - a.score);
+  const reviews = db.reviewsBy(user.id);
+  const lists = db.lists.filter((l) => l.userId === user.id);
+  const compat = isMe || !db.signedIn ? null : db.compat(db.me.id, user.id);
+  const isFollowing = db.following.includes(user.id);
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-start gap-5">
+        <Avatar user={user} size={88} />
+        <div className="min-w-0 flex-1">
+          <h1 className="text-3xl font-semibold md:text-4xl">{user.displayName}</h1>
+          <p className="text-ink-3">@{user.username} · з {date(user.joined)} {user.role !== "user" && <>· {user.role === "admin" ? "адміністратор" : "модератор"}</>}</p>
+          {user.bio && <p className="mt-3 max-w-[60ch] text-ink-2">{user.bio}</p>}
+          <p className="num mt-3 text-sm text-ink-2">
+            {count(ratings.length, ["оцінка", "оцінки", "оцінок"])} · {count(reviews.length, ["рецензія", "рецензії", "рецензій"])} · {count(lists.length, ["список", "списки", "списків"])}
+          </p>
+        </div>
+        {!isMe && (
+          <div className="flex flex-col items-end gap-3">
+            <Button variant={isFollowing ? "secondary" : "primary"} onClick={() => toggleFollow(user.username)} aria-pressed={isFollowing}>
+              {isFollowing ? "Ви підписані" : "Підписатися"}
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {compat && (
+        <section aria-label="Збіг смаку" className="mt-8 flex flex-wrap items-center gap-x-8 gap-y-3 rounded-[var(--radius-lg)] border border-line bg-surface p-5">
+          <p className="num text-4xl font-semibold text-accent">{percent(compat.score)}</p>
+          <div className="text-sm">
+            <p className="font-medium">Збіг смаку з вами</p>
+            <p className="text-ink-2">
+              Жанровий профіль схожий на {percent(compat.cosine)}
+              {compat.pearson !== null ? <>; оцінки спільних альбомів ({compat.common}) корелюють на {compat.pearson.toFixed(2).replace(".", ",")}</> : <>; спільних оцінок замало ({compat.common} з 5 потрібних), тож рахуємо лише за жанрами</>}.
+            </p>
+          </div>
+        </section>
+      )}
+
+      <section aria-labelledby="fav" className="mt-10">
+        <h2 id="fav" className="mb-4 text-xl font-semibold">Улюблені</h2>
+        <div className="grid grid-cols-2 gap-5 sm:grid-cols-4">
+          {user.favorites.map((id) => <AlbumCard key={id} album={albumsById.get(id)!} />)}
+        </div>
+      </section>
+
+      <div className="mt-12">
+        <Segmented<Tab> label="Розділ профілю" value={tab} onChange={setTab} options={[
+          { value: "ratings", label: "Оцінки" }, { value: "reviews", label: "Рецензії" }, { value: "lists", label: "Списки" },
+        ]} />
+        <div className="mt-6">
+          {tab === "ratings" && (
+            <div className="grid grid-cols-3 gap-x-4 gap-y-6 sm:grid-cols-4 lg:grid-cols-6">
+              {ratings.map((r) => <AlbumCard key={r.albumId} album={albumsById.get(r.albumId)!} rating={r.score} />)}
+            </div>
+          )}
+          {tab === "reviews" && (reviews.length ? (
+            <div className="max-w-3xl space-y-4">{reviews.map((r) => <ReviewCard key={r.id} review={r} showAlbum />)}</div>
+          ) : <EmptyState icon={<ListMusic size={22} />} title="Рецензій ще немає" />)}
+          {tab === "lists" && isMe && <NewList />}
+          {tab === "lists" && (lists.length ? (
+            <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {lists.map((l) => (
+                <li key={l.id}>
+                  <Link to={`/list/${l.id}`} className="group flex gap-4 rounded-[var(--radius-lg)] border border-line bg-surface p-4 hover:border-line-strong">
+                    <div className="flex w-36 shrink-0 -space-x-8">
+                      {l.items.slice(0, 4).map((it, i) => (
+                        <div key={it.albumId} className="w-14" style={{ zIndex: 4 - i }}><Cover album={albumsById.get(it.albumId)!} /></div>
+                      ))}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-semibold group-hover:text-accent">{l.title}</p>
+                      <p className="text-sm text-ink-3">{count(l.items.length, ["альбом", "альбоми", "альбомів"])}{l.ranked ? " · рейтинг" : ""}</p>
+                    </div>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : <EmptyState icon={<ListMusic size={22} />} title="Списків ще немає" />)}
+        </div>
+      </div>
+    </div>
+  );
+}

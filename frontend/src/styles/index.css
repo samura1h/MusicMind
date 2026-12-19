@@ -1,0 +1,162 @@
+@import "tailwindcss";
+@import "@fontsource-variable/onest";
+
+/*
+ * MusicMind design tokens — "Нічна платівка".
+ * Єдине джерело правди для кольорів, типографіки, радіусів і руху.
+ * Опис і правила використання: DESIGN.md у корені репозиторію.
+ */
+@theme {
+  /* Поверхні: теплий чорний, як картонний конверт платівки в темряві */
+  --color-ground: #100e0d;
+  --color-rail: #161211;
+  --color-surface: #1b1716;
+  --color-raised: #24201e;
+  --color-overlay: #2c2725;
+  --color-line: #332d2a;
+  --color-line-strong: #4b433f;
+
+  /* Текст */
+  --color-ink: #f4eee7;
+  --color-ink-2: #bdb2a9;
+  --color-ink-3: #8f847c;
+
+  /* Акцент: помаранч паперової наклейки на платівці */
+  --color-accent: #ff7a45;
+  --color-accent-hover: #ff8f63;
+  --color-accent-ink: #1c0e07;
+  --color-accent-soft: rgb(255 122 69 / 0.14);
+
+  /* Серії даних (жанри на графіках) */
+  --color-series-1: #ff7a45;
+  --color-series-2: #8fbfa8;
+  --color-series-3: #d9b77c;
+  --color-series-4: #e38c86;
+  --color-series-5: #8ea8cc;
+
+  /* Стани */
+  --color-success: #5cc08b;
+  --color-warning: #e7a93b;
+  --color-danger: #f0605d;
+
+  --font-sans: "Onest Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background: var(--color-ground);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-feature-settings: "ss01", "cv11";
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    min-height: 100dvh;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+
+  ::selection {
+    background: var(--color-accent-soft);
+    color: var(--color-ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  input,
+  textarea {
+    caret-color: var(--color-accent);
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+    letter-spacing: -0.02em;
+  }
+
+  a {
+    text-underline-offset: 3px;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition-duration: 0ms !important;
+      animation-duration: 0ms !important;
+    }
+  }
+}
+
+@layer components {
+  /* Числа оцінок і статистики завжди табличні, щоб не стрибали */
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Натискання: відповідь інтерфейсу за 160 мс */
+  .pressable {
+    transition:
+      transform 160ms var(--ease-out),
+      background-color 150ms ease,
+      border-color 150ms ease,
+      color 150ms ease;
+  }
+  .pressable:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  /* М'яка поява сторінки: одна авторська мить руху, не каскад */
+  .page-enter {
+    animation: page-in 280ms var(--ease-out) both;
+  }
+
+  .skeleton {
+    background: linear-gradient(
+      90deg,
+      var(--color-surface) 0%,
+      var(--color-raised) 50%,
+      var(--color-surface) 100%
+    );
+    background-size: 200% 100%;
+    animation: shimmer 1.4s linear infinite;
+  }
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}

@@ -1,0 +1,145 @@
+"""Algorithm A4 and the analytics built on formulas (2.1)-(2.7)."""
+
+from collections import Counter
+from datetime import UTC, datetime
+from math import log
+
+from sqlalchemy import extract, func, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.integrations import lastfm
+from app.integrations.base import ProviderError
+from app.models import Album, AlbumTag, Listen, Rating, TasteProfile
+from app.repositories import catalog as catalog_repo
+from app.repositories import ratings as ratings_repo
+from app.services import math_model as mm
+
+
+async def album_tag_pairs(db: AsyncSession) -> dict[str, list[tuple[str, int]]]:
+    tags = await catalog_repo.tags_of(db, AlbumTag, "album_id")
+    return {k: [(t["tag"], t["weight"]) for t in v] for k, v in tags.items()}
+
+
+async def listener_range(db: AsyncSession) -> tuple[int, int]:
+    low, high = (await db.execute(select(func.min(Album.lastfm_listeners), func.max(Album.lastfm_listeners))
+                                  .where(Album.lastfm_listeners > 0))).one()
+    return low or 0, high or 0
+
+
+async def taste(db: AsyncSession, user_id: str) -> dict:
+    scores = await ratings_repo.album_scores(db, user_id)
+    plays = await ratings_repo.album_plays(db, user_id)
+    vector = mm.taste_vector(scores, plays, await album_tag_pairs(db))
+    ids = list(scores.keys() | plays.keys())
+    albums = list(await db.scalars(select(Album).where(Album.id.in_(ids))))
+    artists = await catalog_repo.artists_of(db, ids)
+
+    weights: Counter = Counter()
+    for album_id, names in artists.items():
+        weights[(names[0].id, names[0].name)] += scores.get(album_id, 0) + log(1 + plays.get(album_id, 0))
+    low, high = await listener_range(db)
+    buckets = [0] * 10
+    for score in scores.values():
+        buckets[round(score * 2) - 1] += 1
+    return {
+        "vector": vector,
+        "topTags": sorted(mm.positive(vector).items(), key=lambda x: -x[1]),
+        "diversity": mm.diversity(vector),
+        "mainstream": mm.mainstream([a.lastfm_listeners for a in albums], low, high),
+        "avgScore": mm.mean(scores.values()),
+        "ratingsCount": len(scores),
+        "distribution": buckets,
+        "decades": sorted(Counter(a.release_year // 10 * 10 for a in albums if a.release_year).items()),
+        "topArtists": [{"id": i, "name": n} for (i, n), _ in weights.most_common(10)],
+        "totalPlays": sum(plays.values()),
+    }
+
+
+async def recompute_profile(db: AsyncSession, user_id: str) -> None:
+    data = await taste(db, user_id)
+    await db.merge(TasteProfile(
+        user_id=user_id, tag_vector=data["vector"], diversity_index=data["diversity"],
+        mainstream_score=data["mainstream"], avg_score=data["avgScore"],
+        ratings_count=data["ratingsCount"], computed_at=datetime.now(UTC)))
+    await db.commit()
+
+
+async def compat(db: AsyncSession, a: str, b: str) -> dict:
+    tags = await album_tag_pairs(db)
+    scores_a, scores_b = [await ratings_repo.album_scores(db, u) for u in (a, b)]
+    vector_a = mm.taste_vector(scores_a, await ratings_repo.album_plays(db, a), tags)
+    vector_b = mm.taste_vector(scores_b, await ratings_repo.album_plays(db, b), tags)
+    return mm.compatibility(vector_a, vector_b, scores_a, scores_b)
+
+
+async def recommendations(db: AsyncSession, user_id: str, limit: int = 20) -> list[dict]:
+    """Ranks catalogue albums the user has not rated; at most two per artist."""
+    profile = await taste(db, user_id)
+    rated = await ratings_repo.album_scores(db, user_id)
+    tags = await album_tag_pairs(db)
+    albums = [a for a in await db.scalars(select(Album)) if a.id not in rated]
+    artists = await catalog_repo.artists_of(db, [a.id for a in albums])
+    favourites = [a["id"] for a in profile["topArtists"]]
+    similar = await catalog_repo.similar_of(db, favourites)
+    weighted = dict((await db.execute(text("SELECT album_id, weighted FROM album_stats"))).all())
+
+    result = []
+    for album in albums:
+        if not artists.get(album.id):
+            continue
+        artist = artists[album.id][0]
+        sim = max((s["match"] for fav in favourites if fav != artist.id
+                   for s in similar.get(fav, []) if s["artistId"] == artist.id), default=0.0)
+        genre = mm.cosine(profile["vector"], {t: w / 100 for t, w in tags.get(album.id, [])})
+        result.append({"albumId": album.id, "title": album.title, "artist": artist.name,
+                       "artistId": artist.id, "genre": max(0.0, genre), "sim": sim,
+                       "score": mm.recommendation_score(genre, sim, weighted.get(album.id, 0.0))})
+    per_artist: Counter = Counter()
+    top = []
+    for item in sorted(result, key=lambda x: -x["score"]):
+        per_artist[item["artistId"]] += 1
+        if per_artist[item["artistId"]] <= 2:
+            top.append(item)
+    return top[:limit]
+
+
+async def discover_candidates(db: AsyncSession, user_id: str) -> list[dict]:
+    """Albums for the 5 favourite genres from Last.fm that are not in the catalogue yet."""
+    if not lastfm.enabled():
+        return []
+    profile = await taste(db, user_id)
+    found: dict[tuple[str, str], dict] = {}
+    for tag, _ in profile["topTags"][:5]:
+        try:
+            for album in await lastfm.tag_top_albums(tag):
+                key = (album["artist"]["name"], album["name"])
+                if not await catalog_repo.album_by_names(db, *key):
+                    found.setdefault(key, {"artist": key[0], "title": key[1], "tag": tag})
+        except ProviderError:
+            break
+    return list(found.values())[:20]
+
+
+async def year_stats(db: AsyncSession, user_id: str, year: int) -> dict:
+    """Numbers for the "My music year" report."""
+    ratings = list(await db.scalars(select(Rating).where(
+        Rating.user_id == user_id, Rating.target_type == "album",
+        extract("year", Rating.updated_at) == year)))
+    listens = (await db.execute(
+        select(extract("month", Listen.played_at), func.count())
+        .where(Listen.user_id == user_id, extract("year", Listen.played_at) == year)
+        .group_by(extract("month", Listen.played_at)))).all()
+    ids = [r.target_id for r in ratings]
+    albums = {a.id: a for a in await db.scalars(select(Album).where(Album.id.in_(ids)))}
+    artists = await catalog_repo.artists_of(db, ids)
+    rows = [{"title": albums[r.target_id].title,
+             "artist": ", ".join(a.name for a in artists.get(r.target_id, [])),
+             "year": albums[r.target_id].release_year, "score": r.score,
+             "date": r.updated_at.date().isoformat()}
+            for r in ratings if r.target_id in albums]
+    months = [0] * 12
+    for month, count in listens:
+        months[int(month) - 1] = count
+    return {"year": year, "ratings": sorted(rows, key=lambda x: (-x["score"], x["title"])),
+            "avgScore": mm.mean(r.score for r in ratings), "listensByMonth": months,
+            "totalListens": sum(months)}

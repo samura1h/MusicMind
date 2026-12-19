@@ -1,0 +1,149 @@
+"""Algorithms A2 (Last.fm) and A3 (Spotify): listening history import."""
+
+import logging
+from collections import Counter
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.db import Session
+from app.core.errors import AppError
+from app.core.security import decrypt, encrypt
+from app.integrations import lastfm, spotify
+from app.models import Artist, ExternalAccount, ImportJob, Listen, new_id
+from app.repositories import catalog as repo
+from app.services import analytics, catalog
+
+log = logging.getLogger("imports")
+MAX_PAGES = 25  # 5000 scrobbles
+MAX_NEW_ALBUMS = 40  # each new album costs several MusicBrainz requests at 1 req/s
+
+
+async def save_listens(db: AsyncSession, job: ImportJob, items: list[dict]) -> int:
+    """items: {artist, album, track, played_at, source}. Most played albums are matched first."""
+    groups = Counter((i["artist"], i["album"] or "") for i in items)
+    job.items_total, job.items_done = len(groups), 0
+    await db.commit()
+    album_ids: dict[tuple[str, str], str | None] = {}
+    artist_ids: dict[str, str] = {}
+    lookups = 0
+    for (artist_name, title), _ in groups.most_common():
+        album_id = None
+        if title:
+            existing = await repo.album_by_names(db, artist_name, title)
+            if existing:
+                album_id = existing.id
+            elif lookups < MAX_NEW_ALBUMS:
+                lookups += 1
+                try:
+                    found = await catalog.find_or_ingest(db, artist_name, title)
+                    album_id = found.id if found else None
+                except AppError as exc:
+                    log.warning("skip %s - %s: %s", artist_name, title, exc.message)
+                    await db.rollback()
+                    await db.refresh(job)
+        album_ids[artist_name, title] = album_id
+        if artist_name not in artist_ids:
+            artist = None
+            if album_id:
+                artist = (await repo.artists_of(db, [album_id])).get(album_id, [None])[0]
+            artist = artist or await repo.artist_by_name(db, artist_name)
+            if artist is None:
+                artist = Artist(name=artist_name[:300])
+                db.add(artist)
+                await db.flush()
+            artist_ids[artist_name] = artist.id
+        job.items_done += 1
+        await db.commit()
+
+    rows = [{"id": new_id(), "user_id": job.user_id, "artist_id": artist_ids[i["artist"]],
+             "album_id": album_ids[i["artist"], i["album"] or ""], "track_title": i["track"][:500],
+             "played_at": i["played_at"], "source": i["source"]} for i in items]
+    for start in range(0, len(rows), 500):
+        await db.execute(insert(Listen).values(rows[start:start + 500]).on_conflict_do_nothing())
+    await db.commit()
+    return len(rows)
+
+
+async def collect_lastfm(account: ExternalAccount) -> list[dict]:
+    since = int((datetime.now(UTC) - timedelta(days=365)).timestamp())
+    items, page, pages = [], 1, 1
+    while page <= min(pages, MAX_PAGES):
+        tracks, pages = await lastfm.recent_tracks(account.external_username, page, since)
+        for t in tracks:
+            items.append({"artist": t["artist"].get("#text") or t["artist"].get("name", ""),
+                          "album": t.get("album", {}).get("#text", ""), "track": t["name"],
+                          "played_at": datetime.fromtimestamp(int(t["date"]["uts"]), UTC),
+                          "source": "lastfm"})
+        page += 1
+    return [i for i in items if i["artist"]]
+
+
+async def spotify_token(db: AsyncSession, account: ExternalAccount) -> str:
+    if account.expires_at and account.expires_at > datetime.now(UTC) + timedelta(minutes=1):
+        return decrypt(account.access_token_enc)
+    data = await spotify.refresh(decrypt(account.refresh_token_enc))
+    account.access_token_enc = encrypt(data["access_token"])
+    if data.get("refresh_token"):
+        account.refresh_token_enc = encrypt(data["refresh_token"])
+    account.expires_at = datetime.now(UTC) + timedelta(seconds=data.get("expires_in", 3600))
+    await db.commit()
+    return data["access_token"]
+
+
+def _spotify_item(track: dict, played_at: datetime, source: str) -> dict:
+    album = track.get("album") or {}
+    return {"artist": track["artists"][0]["name"],
+            "album": "" if album.get("album_type") == "single" else album.get("name", ""),
+            "track": track["name"], "played_at": played_at, "source": source}
+
+
+async def collect_spotify(db: AsyncSession, account: ExternalAccount) -> list[dict]:
+    token = await spotify_token(db, account)
+    now = datetime.now(UTC).replace(microsecond=0)
+    recent = await spotify.get(token, "me/player/recently-played", limit=50)
+    items = [_spotify_item(x["track"], datetime.fromisoformat(x["played_at"].replace("Z", "+00:00")), "spotify")
+             for x in recent.get("items", [])]
+    top = await spotify.get(token, "me/top/tracks", time_range="medium_term", limit=50)
+    # Top tracks carry no timestamps: they are a snapshot, replaced on every import.
+    items += [_spotify_item(t, now - timedelta(seconds=rank), "spotify_top")
+              for rank, t in enumerate(top.get("items", []), start=1)]
+    return items
+
+
+async def run_import(job_id: str) -> None:
+    async with Session() as db:
+        job = await db.get(ImportJob, job_id)
+        if job is None:
+            return
+        job.status = "running"
+        await db.commit()
+        try:
+            account = await db.scalar(select(ExternalAccount).where(
+                ExternalAccount.user_id == job.user_id, ExternalAccount.provider == job.provider))
+            if account is None:
+                raise AppError(409, "not_connected", "Спершу підключіть сервіс")
+            if job.provider == "lastfm":
+                items = await collect_lastfm(account)
+            else:
+                items = await collect_spotify(db, account)
+                await db.execute(delete(Listen).where(Listen.user_id == job.user_id,
+                                                      Listen.source == "spotify_top"))
+            await save_listens(db, job, items)
+            account.last_sync_at = datetime.now(UTC)
+            job.status = "done"
+            await db.commit()
+            await analytics.recompute_profile(db, job.user_id)
+        except Exception as exc:
+            log.exception("import %s failed", job_id)
+            await db.rollback()
+            job = await db.get(ImportJob, job_id)
+            job.status = "failed"
+            job.error = exc.message if isinstance(exc, AppError) else "Внутрішня помилка імпорту"
+        job.finished_at = datetime.now(UTC)
+        await db.commit()
+
+
+__all__ = ["run_import", "save_listens", "spotify_token"]
