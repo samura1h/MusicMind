@@ -89,7 +89,7 @@ function AlbumView({ albumId }: { albumId: string }) {
 
           <div className="mt-8 grid gap-8 rounded-[var(--radius-lg)] border border-line bg-surface/80 p-5 lg:grid-cols-[auto_1fr] lg:items-center">
             <div className="flex items-center gap-4">
-              <ScoreBadge value={stats.weighted} size="lg" label={`Рейтинг MusicMind ${decimal(stats.weighted)}`} />
+              <ScoreBadge value={stats.shown} size="lg" label={`Рейтинг MusicMind ${decimal(stats.shown)}`} />
               <div className="text-sm">
                 <p className="font-medium">Рейтинг MusicMind</p>
                 <p className="num text-ink-2">середня {decimal(stats.avg)} · {count(stats.count, ["оцінка", "оцінки", "оцінок"])}</p>
@@ -180,7 +180,7 @@ function AlbumView({ albumId }: { albumId: string }) {
           <section aria-labelledby="similar">
             <h2 id="similar" className="mb-4 text-xl font-semibold">Схожі за жанром</h2>
             <div className="grid grid-cols-2 gap-x-4 gap-y-6">
-              {similar.map(({ a }) => <AlbumCard key={a.id} album={a} rating={db.stats(a.id).weighted} />)}
+              {similar.map(({ a }) => <AlbumCard key={a.id} album={a} rating={db.stats(a.id).shown} />)}
             </div>
           </section>
         </aside>

@@ -44,7 +44,7 @@ export default function ArtistPage() {
                 <AlbumRow key={a.id} album={a} right={
                   <div className="flex items-center gap-3 text-right">
                     <span className="num hidden text-sm text-ink-3 sm:block">{count(s.count, ["оцінка", "оцінки", "оцінок"])}</span>
-                    <ScoreBadge value={s.weighted} size="sm" />
+                    <ScoreBadge value={s.shown} size="sm" />
                   </div>
                 } />
               );

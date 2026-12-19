@@ -101,6 +101,8 @@ export interface AlbumStats {
   avg: number;
   count: number;
   weighted: number;
+  /** What the UI shows: 0 until the album has at least one rating. */
+  shown: number;
   distribution: number[]; // 10 кошиків: 0.5, 1.0 … 5.0
 }
 

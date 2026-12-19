@@ -4,6 +4,7 @@ import type { Album, Review } from "@/api/types";
 import { artistOf, albumsById, useDb, usersById } from "@/api/db";
 import { useApp } from "@/store/app";
 import { Cover } from "./Cover";
+import { Playable } from "./Player";
 import { Avatar, ScoreBadge, useToast } from "./ui";
 import { date, score as fmt } from "@/lib/format";
 import { cn } from "@/lib/cn";
@@ -14,7 +15,8 @@ export function AlbumCard({ album, rating, mine, caption }: {
 }) {
   const artist = artistOf(album);
   return (
-    <Link to={`/album/${album.id}`} className="group block min-w-0 rounded-[var(--radius-sm)] focus-visible:outline-offset-4">
+    <Playable album={album}>
+    <Link to={`/album/${album.id}`} className="block min-w-0 rounded-[var(--radius-sm)] focus-visible:outline-offset-4">
       <div className="relative">
         <Cover album={album} className="transition-transform duration-300 [transition-timing-function:var(--ease-out)] group-hover:-translate-y-0.5" />
         {rating !== undefined && (
@@ -30,6 +32,7 @@ export function AlbumCard({ album, rating, mine, caption }: {
         {caption && <p className="mt-0.5 line-clamp-2 text-xs text-ink-3">{caption}</p>}
       </div>
     </Link>
+    </Playable>
   );
 }
 
@@ -38,7 +41,7 @@ export function AlbumRow({ album, rank, right }: { album: Album; rank?: number; 
   return (
     <div className="flex items-center gap-4 py-3">
       {rank !== undefined && <span className="num w-7 shrink-0 text-right text-lg font-semibold text-ink-3">{rank}</span>}
-      <Link to={`/album/${album.id}`} className="w-14 shrink-0"><Cover album={album} /></Link>
+      <Playable album={album} size="sm" className="w-14 shrink-0"><Link to={`/album/${album.id}`} className="block"><Cover album={album} /></Link></Playable>
       <div className="min-w-0 flex-1">
         <Link to={`/album/${album.id}`} className="block truncate font-medium hover:text-accent">{album.title}</Link>
         <Link to={`/artist/${album.artistId}`} className="block truncate text-sm text-ink-2 hover:text-ink">

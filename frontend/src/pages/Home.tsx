@@ -3,6 +3,7 @@ import { Headphones, SkipForward } from "lucide-react";
 import { albumsById, artistOf, useDb, usersById } from "@/api/db";
 import { useApp } from "@/store/app";
 import { AlbumCard } from "@/components/cards";
+import { Playable } from "@/components/Player";
 import { Cover } from "@/components/Cover";
 import { Avatar, Button, EmptyState, ScoreBadge, Section, TextLink, useToast } from "@/components/ui";
 import { RatingInput } from "@/components/RatingInput";
@@ -60,7 +61,7 @@ export default function Home() {
           <Section title="Радить MusicMind" action={<TextLink to="/me/taste">Усі рекомендації</TextLink>} className="mt-12">
             <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3">
               {recs.map((r) => (
-                <AlbumCard key={r.album.id} album={r.album} rating={db.stats(r.album.id).weighted} caption={r.why[0].toUpperCase() + r.why.slice(1)} />
+                <AlbumCard key={r.album.id} album={r.album} rating={db.stats(r.album.id).shown} caption={r.why[0].toUpperCase() + r.why.slice(1)} />
               ))}
             </div>
           </Section>
@@ -68,7 +69,7 @@ export default function Home() {
           <Section title="Найвище оцінене" action={<TextLink to="/charts">Чарти</TextLink>}>
             <div className="grid grid-cols-3 gap-x-4 gap-y-6 sm:grid-cols-6">
               {trending.map(({ album, stats }) => (
-                <AlbumCard key={album.id} album={album} rating={stats.weighted} />
+                <AlbumCard key={album.id} album={album} rating={stats.shown} />
               ))}
             </div>
           </Section>
@@ -111,7 +112,7 @@ function NextToRate({ albumId, plays, onRate, onSkip }: { albumId: string; plays
   const album = albumsById.get(albumId)!;
   return (
     <section aria-labelledby="next-title" className="grid grid-cols-1 gap-6 rounded-[var(--radius-lg)] border border-line bg-surface p-5 sm:grid-cols-[180px_1fr] md:p-6">
-      <Link to={`/album/${album.id}`} className="max-w-[200px] sm:max-w-none"><Cover album={album} priority /></Link>
+      <Playable album={album} className="max-w-[200px] self-start sm:max-w-none"><Link to={`/album/${album.id}`} className="block"><Cover album={album} priority /></Link></Playable>
       <div className="flex min-w-0 flex-col">
         <p className="num text-sm text-ink-3">{count(plays, ["прослуховування", "прослуховування", "прослуховувань"])} в історії</p>
         <h2 id="next-title" className="mt-1 text-2xl font-semibold"><Link to={`/album/${album.id}`} className="hover:text-accent">{album.title}</Link></h2>

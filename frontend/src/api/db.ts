@@ -42,7 +42,7 @@ function buildDb(data: Snapshot, notInterested: string[]) {
   for (const a of albums) {
     const s = byAlbum.get(a.id) ?? [];
     const avg = s.length ? s.reduce((x, y) => x + y, 0) / s.length : 0;
-    stats.set(a.id, { avg, count: s.length, weighted: weightedRating(avg, s.length, globalAvg), distribution: distribution(s) });
+    stats.set(a.id, { avg, count: s.length, weighted: weightedRating(avg, s.length, globalAvg), shown: s.length ? weightedRating(avg, s.length, globalAvg) : 0, distribution: distribution(s) });
   }
 
   const ratingsOf = (userId: string) => ratings.filter((r) => r.userId === userId);
@@ -140,7 +140,7 @@ function buildDb(data: Snapshot, notInterested: string[]) {
         .filter((a) => !opts.genre || a.tags.some((t) => t.tag === opts.genre && t.weight >= 50))
         .filter((a) => !opts.decade || Math.floor(a.year / 10) * 10 === opts.decade)
         .map((a) => ({ album: a, stats: stats.get(a.id)! }))
-        .sort((a, b) => b.stats.weighted - a.stats.weighted);
+        .sort((a, b) => Number(b.stats.count > 0) - Number(a.stats.count > 0) || b.stats.weighted - a.stats.weighted);
     },
     feed(userId: string) {
       const follows = userId === ME_ID ? following : [];

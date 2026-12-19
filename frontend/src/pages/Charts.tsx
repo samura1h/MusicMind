@@ -44,7 +44,7 @@ function MusicMindChart() {
                     <p className="num text-ink-2">середня {decimal(stats.avg)}</p>
                     <p className="num text-ink-3">{count(stats.count, ["оцінка", "оцінки", "оцінок"])}</p>
                   </div>
-                  <ScoreBadge value={stats.weighted} />
+                  <ScoreBadge value={stats.shown} />
                 </div>
               } />
             </li>

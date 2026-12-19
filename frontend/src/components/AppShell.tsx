@@ -5,6 +5,7 @@ import { useDb } from "@/api/db";
 import { useApp } from "@/store/app";
 import { cn } from "@/lib/cn";
 import { Avatar, useToast } from "./ui";
+import { Player } from "./Player";
 
 export function Logo({ className }: { className?: string }) {
   return (
@@ -153,6 +154,8 @@ export function AppShell() {
         </main>
         <Footer />
       </div>
+
+      <Player />
 
       {/* Нижня навігація (телефон) */}
       <nav aria-label="Основна навігація" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-rail/95 backdrop-blur-md md:hidden">

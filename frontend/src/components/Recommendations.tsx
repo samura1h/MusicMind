@@ -4,6 +4,7 @@ import { useDb } from "@/api/db";
 import { useApp } from "@/store/app";
 import { Cover } from "@/components/Cover";
 import { Button, EmptyState, ScoreBadge, useToast } from "@/components/ui";
+import { Playable } from "@/components/Player";
 import { artistOf } from "@/api/db";
 import { percent } from "@/lib/format";
 
@@ -29,14 +30,14 @@ export function Recommendations() {
             const saved = want.includes(r.album.id);
             return (
               <li key={r.album.id} className="flex gap-4 rounded-[var(--radius-lg)] border border-line bg-surface p-4">
-                <Link to={`/album/${r.album.id}`} className="w-28 shrink-0 sm:w-32"><Cover album={r.album} /></Link>
+                <Playable album={r.album} className="w-28 shrink-0 self-start sm:w-32"><Link to={`/album/${r.album.id}`} className="block"><Cover album={r.album} /></Link></Playable>
                 <div className="flex min-w-0 flex-1 flex-col">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <Link to={`/album/${r.album.id}`} className="block truncate text-[17px] font-semibold hover:text-accent">{r.album.title}</Link>
                       <Link to={`/artist/${r.album.artistId}`} className="block truncate text-ink-2 hover:text-ink">{artistOf(r.album).name} · <span className="num">{r.album.year}</span></Link>
                     </div>
-                    <ScoreBadge value={db.stats(r.album.id).weighted} size="sm" />
+                    <ScoreBadge value={db.stats(r.album.id).shown} size="sm" />
                   </div>
                   <p className="mt-2 text-sm text-ink-2">{r.why[0].toUpperCase() + r.why.slice(1)}</p>
                   <p className="num mt-1 text-xs text-ink-3">Збіг з профілем {percent(r.genre)}</p>

@@ -50,7 +50,7 @@ export default function SearchPage() {
 
           {tab === "albums" && (res.albums.length ? (
             <div className="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-3 lg:grid-cols-5">
-              {res.albums.map((a) => <AlbumCard key={a.id} album={a} rating={db.stats(a.id).weighted} mine={db.myScore(a.id)} />)}
+              {res.albums.map((a) => <AlbumCard key={a.id} album={a} rating={db.stats(a.id).shown} mine={db.myScore(a.id)} />)}
             </div>
           ) : <Nothing q={q} />)}
           {tab === "albums" && <RemoteResults q={q} />}
