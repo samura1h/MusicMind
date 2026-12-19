@@ -18,10 +18,10 @@ export function Recommendations() {
   return (
     <section aria-labelledby="recs" className="mt-12">
       <h2 id="recs" className="text-xl font-semibold">Радить MusicMind</h2>
-      <p className="mb-5 mt-1 max-w-[62ch] text-sm text-ink-2">Альбоми, яких ви ще не оцінювали: за схожістю на ваш жанровий профіль, улюблених артистів і рейтинг спільноти.</p>
+      <p className="mb-5 mt-1 max-w-[62ch] text-sm text-ink-2">Альбоми, яких ви ще не слухали й не оцінювали: за вашими жанрами та артистами, схожими на тих, кого ви слухаєте.</p>
       {recs.length === 0 ? (
-        <EmptyState icon={<Compass size={22} />} title="Рекомендації закінчились" action={<Button size="sm" onClick={restoreDismissed}>Повернути приховані</Button>}>
-          Ви оцінили або приховали все, що ми могли запропонувати з каталогу. Додайте нові альбоми через пошук.
+        <EmptyState icon={<Compass size={22} />} title="Поки нема що порадити" action={<Button size="sm" onClick={restoreDismissed}>Повернути приховані</Button>}>
+          Оцініть кілька альбомів або підключіть Spotify: поради з'являться за кілька хвилин після імпорту. Додайте нові альбоми через пошук.
         </EmptyState>
       ) : (
         <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">

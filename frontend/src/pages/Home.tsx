@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Headphones } from "lucide-react";
+import { Headphones, SkipForward } from "lucide-react";
 import { albumsById, artistOf, useDb, usersById } from "@/api/db";
 import { useApp } from "@/store/app";
 import { AlbumCard } from "@/components/cards";
@@ -20,10 +20,11 @@ export default function Home() {
   const db = useDb();
   const setScore = useApp((s) => s.setScore);
   const toast = useToast();
+  const { skipped, skip, restoreSkipped } = useApp();
 
   const rated = new Set(db.ratingsOf(db.me.id).map((r) => r.albumId));
   const toRate = db.listensOf(db.me.id).filter((l) => !rated.has(l.albumId)).sort((a, b) => b.plays - a.plays);
-  const next = toRate[0];
+  const next = toRate.find((l) => !skipped.includes(l.albumId));
   const recs = db.recommendations(db.me.id).slice(0, 6);
   const feed = db.feed(db.me.id);
   const trending = db.chart({}).slice(0, 6);
@@ -40,12 +41,16 @@ export default function Home() {
         <div className="min-w-0">
           {next ? (
             <NextToRate
+              key={next.albumId}
+              onSkip={() => skip(next.albumId)}
               albumId={next.albumId}
               plays={next.plays}
               onRate={async (v) => {
                 if ((await setScore(next.albumId, v)) && v) toast(`Оцінку ${String(v).replace(".", ",")} збережено`);
               }}
             />
+          ) : toRate.length > 0 ? (
+            <EmptyState icon={<Headphones size={22} />} title="Ви пропустили всі альбоми з історії" action={<Button size="sm" onClick={restoreSkipped}>Показати пропущені</Button>} />
           ) : (
             <EmptyState icon={<Headphones size={22} />} title="Усе з історії оцінено">
               Нові альбоми з'являться тут після наступного імпорту зі Spotify чи Last.fm.
@@ -102,7 +107,7 @@ export default function Home() {
   );
 }
 
-function NextToRate({ albumId, plays, onRate }: { albumId: string; plays: number; onRate: (v: number | null) => void }) {
+function NextToRate({ albumId, plays, onRate, onSkip }: { albumId: string; plays: number; onRate: (v: number | null) => void; onSkip: () => void }) {
   const album = albumsById.get(albumId)!;
   return (
     <section aria-labelledby="next-title" className="grid grid-cols-1 gap-6 rounded-[var(--radius-lg)] border border-line bg-surface p-5 sm:grid-cols-[180px_1fr] md:p-6">
@@ -115,6 +120,7 @@ function NextToRate({ albumId, plays, onRate }: { albumId: string; plays: number
         </p>
         <div className="mt-auto pt-6"><RatingInput onChange={onRate} label="Як вам цей альбом?" /></div>
         <div className="mt-4 flex gap-2">
+          <Button size="sm" onClick={onSkip}><SkipForward size={15} aria-hidden="true" /> Пропустити</Button>
           <Link to={`/album/${album.id}`}><Button size="sm" variant="ghost">Відкрити сторінку альбому</Button></Link>
         </div>
       </div>

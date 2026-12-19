@@ -1,5 +1,6 @@
 """MusicBrainz, Last.fm and Spotify are replaced with recorded-style responses: no network."""
 
+from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlparse
 
 import respx
@@ -7,8 +8,8 @@ from sqlalchemy import func, select
 
 from app.core.config import get_settings
 from app.core.db import Session
-from app.models import ExternalAccount, Listen
-from app.services import imports
+from app.models import Artist, ExternalAccount, Listen
+from app.services import discovery, imports
 from tests.conftest import sign_up
 
 API = "/api/v1"
@@ -158,3 +159,24 @@ async def test_spotify_album_is_added_without_musicbrainz(client, jobs):
     assert [(a["title"], a["spotifyId"], a["coverUrl"]) for a in albums] == [("New One", "a" * 22, "https://i/cover.jpg")]
     library = (await client.get(f"{API}/integrations/spotify/library", headers=user["headers"])).json()
     assert library["saved"][0]["title"] == "New One" and library["recent"] == []
+
+
+@respx.mock
+async def test_recommendations_follow_what_the_user_listens_to(client, album, jobs):
+    user = await sign_up(client, "anna")
+    async with Session() as db:
+        artist = await db.scalar(select(Artist).where(Artist.name == "Slowdive"))
+        db.add(Listen(user_id=user["id"], artist_id=artist.id, album_id=album, track_title="Alison",
+                      played_at=datetime.now(UTC), source="spotify"))
+        await db.commit()
+    respx.get(f"{MB}/artist").respond(json={"artists": [{"score": 100, "tags": [{"name": "shoegaze", "count": 5}]}]})
+    deezer = "https://api.deezer.com"
+    respx.get(f"{deezer}/search/artist").respond(json={"data": [{"id": 1, "name": "Slowdive"}]})
+    respx.get(f"{deezer}/artist/1/related").respond(json={"data": [{"id": 2, "name": "Ride"}]})
+    respx.get(f"{deezer}/artist/2/albums").respond(json={"data": [
+        {"title": "Nowhere", "record_type": "album", "fans": 9, "cover_xl": "https://i/n.jpg"}]})
+    async with Session() as db:
+        await discovery.refresh(db, user["id"])
+    items = (await client.get(f"{API}/recommendations", headers=user["headers"])).json()["items"]
+    assert [(x["artist"], x["title"]) for x in items] == [("Ride", "Nowhere")]  # not the heard Souvlaki
+    assert items[0]["genre"] > 0.9 and items[0]["sim"] > 0.9

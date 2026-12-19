@@ -15,6 +15,7 @@ from app.integrations import lastfm, spotify
 from app.models import Artist, ExternalAccount, ImportJob, Listen, new_id
 from app.repositories import catalog as repo
 from app.services import analytics, catalog, external
+from app.workers import queue
 
 log = logging.getLogger("imports")
 MAX_PAGES = 25  # 5000 scrobbles
@@ -141,6 +142,7 @@ async def run_import(job_id: str) -> None:
             job.status = "done"
             await db.commit()
             await analytics.recompute_profile(db, job.user_id)
+            await queue.enqueue("refresh_recommendations", job.user_id)
         except Exception as exc:
             log.exception("import %s failed", job_id)
             await db.rollback()

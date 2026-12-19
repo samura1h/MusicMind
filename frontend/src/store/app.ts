@@ -11,6 +11,8 @@ interface AppState {
   loadError: string;
   wantToListen: string[];
   notInterested: string[];
+  /** Альбоми, пропущені в блоці «оцініть» на головній. */
+  skipped: string[];
   /** Повідомлення про невдалу дію; показує його AppShell. */
   problem: string;
 
@@ -27,6 +29,8 @@ interface AppState {
   toggleWant: (albumId: string) => void;
   dismiss: (albumId: string) => void;
   restoreDismissed: () => void;
+  skip: (albumId: string) => void;
+  restoreSkipped: () => void;
 }
 
 const toggle = (list: string[], id: string) =>
@@ -40,6 +44,7 @@ export const useApp = create<AppState>()(
       problem: "",
       wantToListen: [],
       notInterested: [],
+      skipped: [],
 
       load: async () => {
         await refreshSession();
@@ -96,7 +101,9 @@ export const useApp = create<AppState>()(
       toggleWant: (id) => set((s) => ({ wantToListen: toggle(s.wantToListen, id) })),
       dismiss: (id) => set((s) => ({ notInterested: [...s.notInterested, id] })),
       restoreDismissed: () => set({ notInterested: [] }),
+      skip: (id) => set((s) => ({ skipped: [...s.skipped, id] })),
+      restoreSkipped: () => set({ skipped: [] }),
     }),
-    { name: "musicmind", partialize: (s) => ({ wantToListen: s.wantToListen, notInterested: s.notInterested }) },
+    { name: "musicmind", partialize: (s) => ({ wantToListen: s.wantToListen, notInterested: s.notInterested, skipped: s.skipped }) },
   ),
 );

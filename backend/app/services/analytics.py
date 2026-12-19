@@ -77,7 +77,8 @@ async def recommendations(db: AsyncSession, user_id: str, limit: int = 20) -> li
     profile = await taste(db, user_id)
     rated = await ratings_repo.album_scores(db, user_id)
     tags = await album_tag_pairs(db)
-    albums = [a for a in await db.scalars(select(Album)) if a.id not in rated]
+    heard = rated.keys() | (await ratings_repo.album_plays(db, user_id)).keys()
+    albums = [a for a in await db.scalars(select(Album)) if a.id not in heard]
     artists = await catalog_repo.artists_of(db, [a.id for a in albums])
     favourites = [a["id"] for a in profile["topArtists"]]
     similar = await catalog_repo.similar_of(db, favourites)
@@ -91,6 +92,8 @@ async def recommendations(db: AsyncSession, user_id: str, limit: int = 20) -> li
         sim = max((s["match"] for fav in favourites if fav != artist.id
                    for s in similar.get(fav, []) if s["artistId"] == artist.id), default=0.0)
         genre = mm.cosine(profile["vector"], {t: w / 100 for t, w in tags.get(album.id, [])})
+        if genre <= 0 and not sim:
+            continue
         result.append({"albumId": album.id, "title": album.title, "artist": artist.name,
                        "artistId": artist.id, "genre": max(0.0, genre), "sim": sim,
                        "score": mm.recommendation_score(genre, sim, weighted.get(album.id, 0.0))})

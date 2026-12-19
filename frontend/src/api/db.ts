@@ -91,8 +91,9 @@ function buildDb(data: Snapshot, notInterested: string[]) {
     const listened = new Set(listensOf(userId).map((l) => l.albumId));
     const favArtists = t.topArtists.slice(0, 10).map((a) => a.id);
     const scored = albums
-      .filter((a) => !rated.has(a.id) && !notInterested.includes(a.id))
+      .filter((a) => !rated.has(a.id) && !listened.has(a.id) && !notInterested.includes(a.id))
       .map((a) => ({ album: a, ...recommendationScore(t.vector, a, favArtists, artistsById, stats.get(a.id)!.weighted), listened: listened.has(a.id) }))
+      .filter((r) => r.genre > 0 || r.sim > 0) // без зв'язку з вашим смаком не радимо
       .sort((a, b) => b.score - a.score);
     // Не більше двох альбомів одного артиста у видачі
     const perArtist = new Map<string, number>();
@@ -103,7 +104,7 @@ function buildDb(data: Snapshot, notInterested: string[]) {
     }).map((r) => {
       const why = r.sim > 0.3
         ? `схоже на ${favArtists.map((id) => artistsById.get(id)!).find((fa) => fa.similar.some((s) => s.artistId === r.album.artistId && s.match === r.sim))?.name ?? "ваших улюблених артистів"}`
-        : r.album.tags[0] ? `бо ви слухаєте ${r.album.tags[0].tag}` : "з каталогу MusicMind";
+        : `бо ви слухаєте ${[...r.album.tags].sort((x, y) => (t.vector[y.tag] ?? 0) * y.weight - (t.vector[x.tag] ?? 0) * x.weight)[0]?.tag ?? "схожу музику"}`;
       return { ...r, why };
     });
   };
