@@ -91,10 +91,23 @@ async def _ensure_artist(db: AsyncSession, credit: dict) -> Artist:
     return artist
 
 
-def _pick_release(releases: list[dict]) -> dict | None:
+def pick_release(releases: list[dict]) -> dict | None:
     """Canonical release: the earliest official one that has a track list."""
     with_tracks = [r for r in releases if any(m.get("tracks") for m in r.get("media", []))]
     return min(with_tracks, key=lambda r: r.get("date") or "9999", default=None)
+
+
+SPOTIFY_ALBUM = re.compile(r"open\.spotify\.com/album/([A-Za-z0-9]{22})")
+
+
+async def spotify_album_id(mbid: str) -> str | None:
+    """The Spotify id recorded in MusicBrainz, preferring the earliest official release."""
+    releases = await musicbrainz.release_links(mbid)
+    for release in sorted(releases, key=lambda r: (r.get("status") != "Official", r.get("date") or "9999")):
+        for relation in release.get("relations", []):
+            if found := SPOTIFY_ALBUM.search((relation.get("url") or {}).get("resource", "")):
+                return found.group(1)
+    return None
 
 
 async def ingest_album(db: AsyncSession, mbid: str, existing: Album | None = None) -> Album:
@@ -110,7 +123,7 @@ async def ingest_album(db: AsyncSession, mbid: str, existing: Album | None = Non
         if exc.upstream == 404:
             raise not_found("Такого альбому в MusicBrainz немає") from exc
         raise
-    release = _pick_release(await musicbrainz.releases_of(mbid))
+    release = pick_release(await musicbrainz.releases_of(mbid))
     credits = group.get("artist-credit", [])
     if not credits:
         raise not_found("У релізу немає виконавця")
@@ -125,6 +138,7 @@ async def ingest_album(db: AsyncSession, mbid: str, existing: Album | None = Non
     album.first_release_date = group.get("first-release-date") or None
     album.release_year = _year(album.first_release_date)
     album.cover_url = coverart.front_cover_url(mbid)
+    album.spotify_id = await _optional(spotify_album_id(mbid), album.spotify_id)
 
     names = [c["artist"]["name"] for c in credits]
     info, tags = {}, []

@@ -31,6 +31,7 @@ export interface Album {
   artistId: ID;
   year: number;
   primaryType: "album" | "ep" | "single";
+  spotifyId?: string | null;
   coverUrl?: string; // з Cover Art Archive; поки немає — генерується обкладинка-заглушка
   palette: [string, string, string]; // кольори для обкладинки-заглушки і підсвітки сторінки
   pattern: "rings" | "bands" | "grid" | "bloom" | "split";

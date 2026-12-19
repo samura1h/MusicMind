@@ -10,12 +10,12 @@ import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from app.core.config import get_settings
 from app.core.db import Session
 from app.core.security import hash_password
-from app.integrations import musicbrainz
+from app.integrations import coverart, musicbrainz
 from app.models import (
     Album,
     AlbumArtist,
@@ -71,6 +71,7 @@ async def seed() -> None:
         for a in data["albums"]:
             album = Album(id=real(a["id"]), title=a["title"], release_year=a["year"],
                           first_release_date=str(a["year"]), lastfm_listeners=a["lastfmListeners"])
+            album.cover_url, album.spotify_id = a.get("coverUrl"), a.get("spotifyId")
             await repo.index_album(db, album, [names[a["artistId"]]])
             db.add(album)
             await db.flush()
@@ -127,27 +128,42 @@ async def seed() -> None:
 
 
 async def enrich() -> None:
-    """Attaches MusicBrainz ids, covers and track lists to albums that have none."""
+    """Attaches real covers, Spotify ids and missing track lists. Curated tags and numbers stay."""
     async with Session() as db:
-        albums = list(await db.scalars(select(Album).where(Album.mbid.is_(None))))
+        albums = list(await db.scalars(select(Album).where(or_(Album.mbid.is_(None), Album.spotify_id.is_(None)))))
         artists = await repo.artists_of(db, [a.id for a in albums])
-        targets = [(a.id, a.title, artists[a.id][0].name) for a in albums if a.id in artists]
-        for album_id, title, artist in targets:
+        have_tracks = set(await db.scalars(select(Track.album_id).distinct()))
+        targets = [(a.id, a.mbid, a.title, artists[a.id][0].name) for a in albums if a.id in artists]
+        for album_id, mbid, title, artist in targets:
             try:
-                query = f"releasegroup:{musicbrainz.quote(title)} AND artist:{musicbrainz.quote(artist)}"
-                found = await musicbrainz.search_release_groups(query, limit=5)
-                if not found or await repo.album_by_mbid(db, found[0]["id"]):
-                    continue
+                if not mbid:
+                    query = (f"releasegroup:{musicbrainz.quote(title)} AND artist:{musicbrainz.quote(artist)}"
+                             " AND primarytype:album")
+                    found = await musicbrainz.search_release_groups(query, limit=5)
+                    found = [g for g in found if int(g.get("score", 0)) >= 85]
+                    found.sort(key=lambda g: bool(g.get("secondary-types")))
+                    if not found or await repo.album_by_mbid(db, found[0]["id"]):
+                        log.warning("no match: %s - %s", artist, title)
+                        continue
+                    mbid = found[0]["id"]
                 album = await db.get(Album, album_id)
-                listeners = album.lastfm_listeners
-                await catalog.ingest_album(db, found[0]["id"], existing=album)
-                if not album.lastfm_listeners:
-                    album.lastfm_listeners = listeners
-                    await db.commit()
-                log.info("enriched %s - %s", artist, title)
+                album.mbid, album.cover_url = mbid, album.cover_url or coverart.front_cover_url(mbid)
+                album.spotify_id = album.spotify_id or await catalog.spotify_album_id(mbid)
+                if album_id not in have_tracks:
+                    add_tracks(db, album_id, await musicbrainz.releases_of(mbid))
+                await db.commit()
+                log.info("enriched %s - %s (spotify: %s)", artist, title, bool(album.spotify_id))
             except Exception as exc:
                 log.warning("could not enrich %s: %s", title, exc)
                 await db.rollback()
+
+
+def add_tracks(db, album_id: str, releases: list[dict]) -> None:
+    release = catalog.pick_release(releases)
+    for medium in (release or {}).get("media", []):
+        for track in medium.get("tracks", []):
+            db.add(Track(album_id=album_id, title=track["title"][:500], position=track.get("position", 1),
+                         disc_number=medium.get("position", 1), length_ms=track.get("length")))
 
 
 async def main() -> None:

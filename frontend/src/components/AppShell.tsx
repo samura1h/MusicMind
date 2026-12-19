@@ -173,6 +173,7 @@ function Footer() {
         Метадані: <a className="underline hover:text-ink-2" href="https://musicbrainz.org" target="_blank" rel="noreferrer">MusicBrainz</a> ·
         обкладинки: <a className="underline hover:text-ink-2" href="https://coverartarchive.org" target="_blank" rel="noreferrer">Cover Art Archive</a> ·
         теги й статистика: <a className="underline hover:text-ink-2" href="https://www.last.fm" target="_blank" rel="noreferrer">Last.fm</a>
+        {" "}· обкладинки демо-альбомів: Apple iTunes і Deezer
       </p>
       <p className="mt-1">Демо-акаунти, їхні оцінки й рецензії вигадані для прикладу.</p>
     </footer>

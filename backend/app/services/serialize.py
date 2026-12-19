@@ -18,6 +18,7 @@ def album(a: Album, artists: list[Artist], tags: list[dict], tracks: list) -> di
     h = _hash(a.id)
     return {"id": a.id, "mbid": a.mbid, "title": a.title, "artistId": artists[0].id if artists else None,
             "year": a.release_year or 0, "primaryType": a.primary_type, "coverUrl": a.cover_url,
+            "spotifyId": a.spotify_id,
             "palette": PALETTES[h % len(PALETTES)], "pattern": PATTERNS[h % len(PATTERNS)], "tags": tags,
             "tracks": [{"position": i, "title": t.title} for i, t in enumerate(tracks, start=1)],
             "lastfmListeners": a.lastfm_listeners}
@@ -25,7 +26,8 @@ def album(a: Album, artists: list[Artist], tags: list[dict], tracks: list) -> di
 
 def artist(a: Artist, tags: list[dict], similar: list[dict]) -> dict:
     return {"id": a.id, "mbid": a.mbid, "name": a.name, "country": a.country, "type": a.type,
-            "beginYear": a.begin_year, "tags": tags, "similar": similar, "lastfmListeners": a.lastfm_listeners}
+            "beginYear": a.begin_year, "tags": tags, "similar": similar,
+            "lastfmListeners": a.lastfm_listeners}
 
 
 def user(u: User, favorites: list[str] | None = None) -> dict:

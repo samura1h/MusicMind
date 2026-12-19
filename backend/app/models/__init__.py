@@ -118,6 +118,7 @@ class Album(Base):
     first_release_date: Mapped[str | None] = mapped_column(String(10))
     release_year: Mapped[int | None]
     cover_url: Mapped[str | None]
+    spotify_id: Mapped[str | None] = mapped_column(String(22))
     lastfm_listeners: Mapped[int] = mapped_column(default=0)
     search_vector: Mapped[str | None] = mapped_column(TSVECTOR)
     fetched_at: Mapped[datetime | None]

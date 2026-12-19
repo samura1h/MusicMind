@@ -29,7 +29,8 @@ FastAPI + PostgreSQL + Redis + ARQ, React + TypeScript + Vite.
 
 Після зміни `.env`: `docker compose up -d`.
 
-Обкладинки й треклісти для демо-альбомів: `docker compose exec backend python -m app.seed --enrich`
+Демо-альбоми вже мають обкладинки (iTunes, Deezer) і, де вдалося перевірити, плеєр Spotify.
+Треклісти й дані MusicBrainz: `docker compose exec backend python -m app.seed --enrich`
 
 ## Розробка
 

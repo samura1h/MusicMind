@@ -45,7 +45,9 @@ function AlbumView({ albumId }: { albumId: string }) {
     .sort((x, y) => y.s - x.s)
     .slice(0, 4);
 
-  const spotifyUrl = `https://open.spotify.com/search/${encodeURIComponent(`${artist.name} ${album.title}`)}`;
+  const spotifyUrl = album.spotifyId
+    ? `https://open.spotify.com/album/${album.spotifyId}`
+    : `https://open.spotify.com/search/${encodeURIComponent(`${artist.name} ${album.title}`)}`;
 
   const submitReview = async () => {
     if (!mine) return toast("Спершу поставте оцінку — рецензія прив'язана до неї");
@@ -120,6 +122,18 @@ function AlbumView({ albumId }: { albumId: string }) {
           </div>
         </div>
       </div>
+
+      {album.spotifyId && (
+        <section aria-label="Слухати альбом" className="mt-8 max-w-3xl">
+          <iframe
+            title={`Плеєр Spotify: ${album.title}`}
+            src={`https://open.spotify.com/embed/album/${album.spotifyId}`}
+            className="h-[352px] w-full rounded-xl border-0"
+            allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+            loading="lazy"
+          />
+        </section>
+      )}
 
       {writing && (
         <section aria-label="Ваша рецензія" className="mt-8 max-w-3xl rounded-[var(--radius-lg)] border border-line bg-surface p-5 transition-[opacity,transform] duration-200 starting:-translate-y-1 starting:opacity-0">

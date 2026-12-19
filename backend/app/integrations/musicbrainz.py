@@ -33,5 +33,11 @@ async def releases_of(mbid: str) -> list[dict]:
     return data.get("releases", [])
 
 
+async def release_links(mbid: str) -> list[dict]:
+    """Releases with their external links (Spotify among them)."""
+    data = await _get("release", "release?url-rels", **{"release-group": mbid, "limit": 100, "inc": "url-rels"})
+    return data.get("releases", [])
+
+
 async def artist(mbid: str) -> dict:
     return await _get(f"artist/{mbid}", "artist", inc="genres+tags")
