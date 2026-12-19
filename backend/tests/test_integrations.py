@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlparse
 
+import httpx
 import respx
 from sqlalchemy import func, select
 
@@ -180,3 +181,23 @@ async def test_recommendations_follow_what_the_user_listens_to(client, album, jo
     items = (await client.get(f"{API}/recommendations", headers=user["headers"])).json()["items"]
     assert [(x["artist"], x["title"]) for x in items] == [("Ride", "Nowhere")]  # not the heard Souvlaki
     assert items[0]["genre"] > 0.9 and items[0]["sim"] > 0.9
+
+
+@respx.mock
+async def test_online_search_and_artist_import(client):
+    release = {"wrapperType": "collection", "collectionId": 7, "artistId": 5, "collectionName": "Record",
+               "artistName": "Band", "artworkUrl100": "https://a/100x100bb.jpg", "releaseDate": "2020-02-02",
+               "primaryGenreName": "Rock"}
+    found = {"musicArtist": [{"artistId": 5, "artistName": "Band"}], "album": [release],
+             "song": [release | {"trackId": 9, "trackName": "Tune"}]}
+    respx.get("https://itunes.apple.com/search").mock(
+        side_effect=lambda r: httpx.Response(200, json={"results": found[r.url.params["entity"]]}))
+    respx.get("https://itunes.apple.com/lookup").respond(json={"results": [{"wrapperType": "artist"}, release]})
+    hits = (await client.get(f"{API}/search/online?q=band")).json()
+    assert hits["artists"][0]["id"] == "5" and hits["songs"][0]["albumId"] == "7"
+    assert hits["albums"][0]["year"] == "2020"
+    assert (await client.post(f"{API}/catalog/import-artist", json={"id": "5"})).status_code == 401
+    user = await sign_up(client, "anna")
+    done = await client.post(f"{API}/catalog/import-artist", json={"id": "5"}, headers=user["headers"])
+    assert done.status_code == 200 and done.json()["id"]
+

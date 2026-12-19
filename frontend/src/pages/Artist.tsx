@@ -36,7 +36,7 @@ export default function ArtistPage() {
       <div className="mt-12 grid grid-cols-1 gap-12 lg:grid-cols-[1fr_300px]">
         <section aria-labelledby="disco">
           <h2 id="disco" className="mb-2 text-xl font-semibold">Дискографія <span className="num font-normal text-ink-3">{discography.length}</span></h2>
-          <p className="mb-4 text-sm text-ink-3">Тут альбоми, які вже є в каталозі. Інші знайдіть через пошук — вони підтягнуться з MusicBrainz.</p>
+          <p className="mb-4 text-sm text-ink-3">Тут альбоми, які вже є в каталозі. Інші знайдіть через пошук: відкритий альбом з Apple Music одразу з’явиться тут.</p>
           <div className="divide-y divide-line">
             {discography.map((a) => {
               const s = db.stats(a.id);

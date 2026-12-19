@@ -76,7 +76,7 @@ async def favourite_artists(db: AsyncSession, user_id: str) -> list[Artist]:
     return [artist for artist, _ in rows.all()]
 
 
-async def _spotify_id(token: str | None, artist: str, title: str) -> str | None:
+async def find_spotify_id(token: str | None, artist: str, title: str) -> str | None:
     if not token:
         return None
     try:
@@ -87,7 +87,7 @@ async def _spotify_id(token: str | None, artist: str, title: str) -> str | None:
                  if a["artists"][0]["name"].casefold() == artist.casefold()), None)
 
 
-async def _token(db: AsyncSession, user_id: str) -> str | None:
+async def user_token(db: AsyncSession, user_id: str) -> str | None:
     from app.services import imports  # imports calls this module after an import
 
     account = await db.scalar(select(ExternalAccount).where(
@@ -121,7 +121,7 @@ async def add_similar(db: AsyncSession, user_id: str) -> int:
         except AppError as exc:
             log.warning("related to %s: %s", artist.name, exc.message)
 
-    token = await _token(db, user_id)
+    token = await user_token(db, user_id)
     added = 0
     for name, _ in votes.most_common(NEW_ARTISTS):
         try:
@@ -134,7 +134,7 @@ async def add_similar(db: AsyncSession, user_id: str) -> int:
         artist_name = found[name]["name"]
         album = await external.add_album(
             db, artist=artist_name, title=item["title"], cover_url=item.get("cover_xl"),
-            release_date=item.get("release_date"), spotify_id=await _spotify_id(token, artist_name, item["title"]))
+            release_date=item.get("release_date"), spotify_id=await find_spotify_id(token, artist_name, item["title"]))
         performer = (await repo.artists_of(db, [album.id]))[album.id][0]
         await tag_artist(db, performer)
         for source_id, match in links[name]:

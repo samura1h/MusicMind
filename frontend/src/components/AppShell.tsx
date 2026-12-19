@@ -84,7 +84,7 @@ function SearchBox() {
           setQ(e.target.value);
           if (location.pathname === "/search") navigate(`/search?q=${encodeURIComponent(e.target.value)}`, { replace: true });
         }}
-        placeholder="Альбом, артист або жанр"
+        placeholder="Пісня, гурт або альбом"
         className="h-10 w-full rounded-full border border-line bg-surface pl-10 pr-10 text-[15px] text-ink placeholder:text-ink-3 transition-[border-color] duration-150 hover:border-line-strong focus:border-accent focus:outline-none"
       />
       <kbd className="absolute right-3 top-1/2 hidden -translate-y-1/2 rounded border border-line px-1.5 text-xs text-ink-3 md:block">/</kbd>

@@ -1,5 +1,6 @@
-"""Country charts, one-click import of an album and the user's Spotify library."""
+"""Country charts, online search, one-click import and the user's Spotify library."""
 
+import asyncio
 from typing import Literal
 
 from fastapi import APIRouter, Query
@@ -9,8 +10,8 @@ from sqlalchemy import select
 from app.core.deps import DB, CurrentUser, Writer
 from app.core.errors import AppError, not_found
 from app.integrations import apple, spotify
-from app.models import ExternalAccount
-from app.services import external, imports
+from app.models import AlbumArtist, ExternalAccount
+from app.services import discovery, external, imports
 
 router = APIRouter(tags=["external"])
 COUNTRY = r"^[a-z]{2}$"
@@ -37,6 +38,38 @@ async def _spotify_token(db: DB, user_id: str) -> str:
     return await imports.spotify_token(db, account)
 
 
+def _hit(x: dict) -> dict:
+    return {"id": str(x["collectionId"]), "title": x["collectionName"], "artist": x["artistName"],
+            "coverUrl": apple.large_art(x.get("artworkUrl100", "")),
+            "year": (x.get("releaseDate") or "")[:4] or None}
+
+
+@router.get("/search/online")
+async def search_online(q: str = Query(min_length=2, max_length=100), country: str = Query("ua", pattern=COUNTRY)):
+    """Anything in the Apple Music catalogue: artists, songs and albums."""
+    term = q.strip()
+    artists, songs, albums = await asyncio.gather(
+        apple.search(term, "musicArtist", country, 5), apple.search(term, "song", country, 10),
+        apple.search(term, "album", country, 20))
+    return {
+        "artists": [{"id": str(a["artistId"]), "name": a["artistName"], "genre": a.get("primaryGenreName")}
+                    for a in artists if a.get("artistId")],
+        "songs": [_hit(s) | {"id": str(s["trackId"]), "albumId": str(s["collectionId"]), "title": s["trackName"],
+                             "album": s["collectionName"]}
+                  for s in songs if s.get("collectionId") and s.get("trackId")],
+        "albums": [_hit(a) for a in albums if a.get("collectionId")],
+    }
+
+
+async def _add_apple(db: DB, item: dict, token: str | None, artist: str | None = None):
+    artist = artist or item["artistName"]
+    return await external.add_album(
+        db, artist=artist, title=item["collectionName"], release_date=item.get("releaseDate"),
+        cover_url=apple.large_art(item.get("artworkUrl100", "")),
+        spotify_id=await discovery.find_spotify_id(token, artist, item["collectionName"]),
+        genres=[item["primaryGenreName"]] if item.get("primaryGenreName") else [])
+
+
 @router.post("/catalog/import")
 async def import_album(data: AlbumImport, me: Writer, db: DB):
     """Only the id comes from the browser: title and cover are read from the provider."""
@@ -44,14 +77,31 @@ async def import_album(data: AlbumImport, me: Writer, db: DB):
         item = await apple.album(data.id, data.country)
         if item is None:
             raise not_found("Альбом не знайдено")
-        album = await external.add_album(
-            db, artist=item["artistName"], title=item["collectionName"], release_date=item.get("releaseDate"),
-            cover_url=apple.large_art(item.get("artworkUrl100", "")),
-            genres=[item["primaryGenreName"]] if item.get("primaryGenreName") else [])
+        album = await _add_apple(db, item, await discovery.user_token(db, me.id))
     else:
         item = await spotify.get(await _spotify_token(db, me.id), f"albums/{data.id}")
         album = await external.add_album(db, **external.from_spotify(item))
     return {"id": album.id}
+
+
+class ArtistImport(BaseModel):
+    id: str = Field(pattern=r"^[0-9]{1,20}$")
+    country: str = Field("ua", pattern=COUNTRY)
+
+
+@router.post("/catalog/import-artist")
+async def import_artist(data: ArtistImport, me: Writer, db: DB):
+    """Adds the artist with up to 12 releases, full albums first."""
+    items = await apple.artist_albums(data.id, data.country)
+    if not items:
+        raise not_found("У цього артиста немає альбомів")
+    items.sort(key=lambda x: x["collectionName"].endswith((" - Single", " - EP")))
+    token = await discovery.user_token(db, me.id)
+    # One artist record for all releases, even when a release is credited to a collaboration.
+    name = next((x["artistName"] for x in items if str(x.get("artistId")) == data.id), items[0]["artistName"])
+    added = [await _add_apple(db, item, token, name) for item in items[:12]]
+    artist_id = await db.scalar(select(AlbumArtist.artist_id).where(AlbumArtist.album_id == added[0].id).limit(1))
+    return {"id": artist_id}
 
 
 def _cards(albums: list[dict]) -> list[dict]:

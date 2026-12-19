@@ -1,8 +1,8 @@
-"""Country charts (Apple Music RSS) and album lookup (iTunes). Public, no key."""
+"""Country charts (Apple Music RSS), search and lookup (iTunes). Public, no key."""
 
 from app.integrations.base import DAY, request_json
 
-__all__ = ["DAY", "album", "chart", "large_art", "request_json"]
+__all__ = ["DAY", "album", "chart", "large_art", "request_json", "search", "artist_albums"]
 
 CHARTS = "https://rss.marketingtools.apple.com/api/v2"
 
@@ -21,3 +21,16 @@ async def album(album_id: str, country: str) -> dict | None:
     data = await request_json("apple", "https://itunes.apple.com/lookup", endpoint="lookup", cache_ttl=7 * DAY,
                               params={"id": album_id, "country": country, "entity": "album"})
     return next((r for r in data.get("results", []) if r.get("collectionName")), None)
+
+
+async def search(term: str, entity: str, country: str, limit: int) -> list[dict]:
+    data = await request_json("apple", "https://itunes.apple.com/search", endpoint=f"search/{entity}", cache_ttl=DAY,
+                              params={"term": term, "country": country, "media": "music", "entity": entity,
+                                      "limit": limit})
+    return data.get("results", [])
+
+
+async def artist_albums(artist_id: str, country: str) -> list[dict]:
+    data = await request_json("apple", "https://itunes.apple.com/lookup", endpoint="lookup/artist", cache_ttl=DAY,
+                              params={"id": artist_id, "country": country, "entity": "album", "limit": 25})
+    return [r for r in data.get("results", []) if r.get("wrapperType") == "collection"]

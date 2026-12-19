@@ -2,7 +2,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { SearchX } from "lucide-react";
 import { allTags, useDb } from "@/api/db";
 import { AlbumCard } from "@/components/cards";
-import { RemoteResults } from "@/components/RemoteResults";
+import { OnlineResults } from "@/components/OnlineResults";
 import { Avatar, EmptyState, Input, Segmented } from "@/components/ui";
 import { PageHeader } from "@/components/AppShell";
 import { compact } from "@/lib/format";
@@ -19,11 +19,11 @@ export default function SearchPage() {
 
   return (
     <div>
-      <PageHeader title="Пошук">Спершу шукаємо в каталозі MusicMind; чого немає — підтягнемо з MusicBrainz.</PageHeader>
+      <PageHeader title="Пошук">Будь-яка пісня, гурт чи альбом: спочатку ваш каталог, нижче — увесь Apple Music.</PageHeader>
 
       <div className="md:hidden mb-6">
         <label htmlFor="m-search" className="sr-only">Пошук</label>
-        <Input id="m-search" value={q} onChange={(e) => set({ q: e.target.value })} placeholder="Альбом, артист або жанр" autoFocus />
+        <Input id="m-search" value={q} onChange={(e) => set({ q: e.target.value })} placeholder="Пісня, гурт або альбом" autoFocus />
       </div>
 
       {!q ? (
@@ -53,7 +53,6 @@ export default function SearchPage() {
               {res.albums.map((a) => <AlbumCard key={a.id} album={a} rating={db.stats(a.id).shown} mine={db.myScore(a.id)} />)}
             </div>
           ) : <Nothing q={q} />)}
-          {tab === "albums" && <RemoteResults q={q} />}
 
           {tab === "artists" && (res.artists.length ? (
             <ul className="divide-y divide-line">
@@ -65,6 +64,8 @@ export default function SearchPage() {
               ))}
             </ul>
           ) : <Nothing q={q} />)}
+
+          {tab !== "users" && <OnlineResults q={q} />}
 
           {tab === "users" && (res.users.length ? (
             <ul className="divide-y divide-line">
@@ -85,8 +86,8 @@ export default function SearchPage() {
 
 function Nothing({ q }: { q: string }) {
   return (
-    <EmptyState icon={<SearchX size={22} />} title={`За запитом «${q}» нічого немає`}>
-      Перевірте написання або шукайте англійською назвою. Нижче з'являться збіги з MusicBrainz, якщо вони є.
+    <EmptyState icon={<SearchX size={22} />} title={`У каталозі MusicMind за запитом «${q}» поки нічого`}>
+      Перевірте написання або шукайте англійською назвою. Нижче з'являться збіги з Apple Music, якщо вони є.
     </EmptyState>
   );
 }
