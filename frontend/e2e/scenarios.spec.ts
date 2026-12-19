@@ -7,7 +7,7 @@ async function register(page: Page, name: string) {
   await page.goto("/register");
   await page.getByLabel("Email").fill(`${name}@example.com`);
   await page.getByLabel("Пароль").fill(password);
-  await page.getByRole("button", { name: "Зареєструватися" }).click();
+  await page.getByRole("button", { name: "Зареєструватися", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1 })).toContainText(name);
 }
 
@@ -83,7 +83,7 @@ test("скарга на рецензію → модератор приховує
   await moderator.goto("/login");
   await moderator.getByLabel("Email").fill("marta@example.com");
   await moderator.getByLabel("Пароль").fill(process.env.SEED_PASSWORD ?? "musicmind-demo");
-  await moderator.getByRole("button", { name: "Увійти" }).click();
+  await moderator.getByRole("button", { name: "Увійти", exact: true }).click();
   await expect(moderator.getByRole("heading", { level: 1 })).toContainText("Марта");
   await moderator.goto("/admin");
   await moderator.getByRole("row").filter({ hasText: body }).getByRole("button", { name: "Приховати рецензію" }).click();
