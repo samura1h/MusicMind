@@ -87,6 +87,7 @@ async def import_album(data: AlbumImport, me: Writer, db: DB):
 class ArtistImport(BaseModel):
     id: str = Field(pattern=r"^[0-9]{1,20}$")
     country: str = Field("ua", pattern=COUNTRY)
+    name: str = Field(min_length=1, max_length=200)
 
 
 @router.post("/catalog/import-artist")
@@ -97,8 +98,11 @@ async def import_artist(data: ArtistImport, me: Writer, db: DB):
         raise not_found("У цього артиста немає альбомів")
     items.sort(key=lambda x: x["collectionName"].endswith((" - Single", " - EP")))
     token = await discovery.user_token(db, me.id)
-    # One artist record for all releases, even when a release is credited to a collaboration.
-    name = next((x["artistName"] for x in items if str(x.get("artistId")) == data.id), items[0]["artistName"])
+    # Lookup answers with romanised names (Okean Elzy), search with the local spelling the user saw.
+    # The name from the browser is only a search term: what is stored comes from Apple, matched by id.
+    found = await apple.search(data.name, "musicArtist", data.country, 5)
+    name = next((a["artistName"] for a in found if str(a.get("artistId")) == data.id), None)
+    name = name or next((x["artistName"] for x in items if str(x.get("artistId")) == data.id), items[0]["artistName"])
     added = [await _add_apple(db, item, token, name) for item in items[:12]]
     artist_id = await db.scalar(select(AlbumArtist.artist_id).where(AlbumArtist.album_id == added[0].id).limit(1))
     return {"id": artist_id}

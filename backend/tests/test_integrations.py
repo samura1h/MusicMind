@@ -196,8 +196,8 @@ async def test_online_search_and_artist_import(client):
     hits = (await client.get(f"{API}/search/online?q=band")).json()
     assert hits["artists"][0]["id"] == "5" and hits["songs"][0]["albumId"] == "7"
     assert hits["albums"][0]["year"] == "2020"
-    assert (await client.post(f"{API}/catalog/import-artist", json={"id": "5"})).status_code == 401
+    assert (await client.post(f"{API}/catalog/import-artist", json={"id": "5", "name": "Band"})).status_code == 401
     user = await sign_up(client, "anna")
-    done = await client.post(f"{API}/catalog/import-artist", json={"id": "5"}, headers=user["headers"])
+    done = await client.post(f"{API}/catalog/import-artist", json={"id": "5", "name": "Band"}, headers=user["headers"])
     assert done.status_code == 200 and done.json()["id"]
 

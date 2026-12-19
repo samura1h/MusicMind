@@ -75,7 +75,7 @@ export function OnlineResults({ q }: { q: string }) {
   return (
     <>
       {group("Гурти й виконавці", artists.map((a) => row(`artist-${a.id}`, null, a.name, a.genre ?? "Виконавець",
-        () => open(`artist-${a.id}`, "artist", "/catalog/import-artist", { id: a.id, country: "ua" }))))}
+        () => open(`artist-${a.id}`, "artist", "/catalog/import-artist", { id: a.id, name: a.name, country: "ua" }))))}
       {group("Пісні", songs.map((s) => row(`song-${s.id}`, s.coverUrl, s.title, `${s.artist} · ${s.album}`,
         () => openAlbum(`song-${s.id}`, s.albumId))))}
       {group("Альбоми з Apple Music", albums.map((a) => row(`album-${a.id}`, a.coverUrl, a.title, a.year ? `${a.artist} · ${a.year}` : a.artist,
