@@ -1,21 +1,23 @@
 import json
 import logging
+import re
 import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Cookie, Response
+from fastapi import APIRouter, Cookie, Request, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy import delete, select
 
+from app.api.v1 import auth
 from app.core.config import get_settings
 from app.core.deps import DB, CurrentUser, Writer
 from app.core.errors import AppError, not_found
 from app.core.redis import get_redis
-from app.core.security import encrypt
+from app.core.security import encrypt, hash_password
 from app.integrations import lastfm, spotify
-from app.models import ExternalAccount, ImportJob, Listen
+from app.models import ExternalAccount, ImportJob, Listen, User
 from app.schemas import LastfmIn
 from app.services import analytics
 from app.workers import queue
@@ -24,7 +26,7 @@ router = APIRouter(tags=["integrations"])
 log = logging.getLogger("integrations")
 Provider = Literal["lastfm", "spotify"]
 STATE_COOKIE = "mm_spotify_state"
-COOKIE_PATH = "/api/v1/integrations/spotify"
+COOKIE_PATH = "/api/v1"
 
 
 async def _account(db: DB, user_id: str, provider: str) -> ExternalAccount | None:
@@ -46,6 +48,17 @@ async def _start_import(db: DB, user_id: str, provider: str) -> ImportJob:
     return job
 
 
+async def _new_user(db: DB, profile: dict) -> User:
+    """An account without a password: it can only be entered through Spotify."""
+    name = (profile.get("display_name") or "spotify")[:80]
+    username = await auth.free_username(db, re.sub(r"\W", "", name.lower()) + "@spotify")
+    user = User(email=f"{username}@spotify.invalid", username=username, display_name=name,
+                password_hash=hash_password(secrets.token_urlsafe(32)))
+    db.add(user)
+    await db.flush()
+    return user
+
+
 def _job(job: ImportJob) -> dict:
     return {"id": job.id, "provider": job.provider, "status": job.status, "total": job.items_total,
             "done": job.items_done, "error": job.error}
@@ -65,26 +78,36 @@ async def connect_lastfm(data: LastfmIn, me: Writer, db: DB):
     return _job(await _start_import(db, me.id, "lastfm"))
 
 
-@router.get("/integrations/spotify/authorize")
-async def spotify_authorize(me: Writer, response: Response):
+async def _authorize(user_id: str | None, response: Response) -> dict:
+    """user_id=None means "sign in with Spotify"."""
     if not get_settings().spotify_ready:
         raise AppError(503, "spotify_disabled", "Spotify не налаштовано: додайте SPOTIFY_CLIENT_ID у файл .env")
     state = secrets.token_urlsafe(24)
     verifier, challenge = spotify.new_pkce()
-    await get_redis().set(f"spotify:{state}", json.dumps({"user": me.id, "verifier": verifier}), ex=600)
+    await get_redis().set(f"spotify:{state}", json.dumps({"user": user_id, "verifier": verifier}), ex=600)
     # The cookie binds the callback to the browser that started the flow (CSRF protection).
     response.set_cookie(STATE_COOKIE, state, max_age=600, httponly=True, samesite="lax", path=COOKIE_PATH)
     return {"url": spotify.authorize_url(state, challenge)}
 
 
-def _back(**params) -> RedirectResponse:
-    response = RedirectResponse(f"{get_settings().frontend_url}/settings?{urlencode(params)}", status_code=303)
+@router.get("/integrations/spotify/authorize")
+async def spotify_authorize(me: Writer, response: Response):
+    return await _authorize(me.id, response)
+
+
+@router.get("/auth/spotify/authorize")
+async def spotify_sign_in(response: Response):
+    return await _authorize(None, response)
+
+
+def _back(page: str = "settings", **params) -> RedirectResponse:
+    response = RedirectResponse(f"{get_settings().frontend_url}/{page}?{urlencode(params)}", status_code=303)
     response.delete_cookie(STATE_COOKIE, path=COOKIE_PATH)
     return response
 
 
 @router.get("/integrations/spotify/callback")
-async def spotify_callback(db: DB, state: str = "", code: str = "", error: str = "",
+async def spotify_callback(db: DB, request: Request, state: str = "", code: str = "", error: str = "",
                            mm_spotify_state: str | None = Cookie(None)):
     if not state or state != mm_spotify_state:
         return _back(spotify="error", reason="Сесія входу не збігається. Відкрийте сайт за адресою 127.0.0.1")
@@ -98,17 +121,32 @@ async def spotify_callback(db: DB, state: str = "", code: str = "", error: str =
     except AppError as exc:
         log.warning("spotify callback: %s", exc.message)
         return _back(spotify="error", reason=exc.message)
+    spotify_id = str(profile.get("id") or "")
+    linked = await db.scalar(select(ExternalAccount).where(
+        ExternalAccount.provider == "spotify", ExternalAccount.external_id == spotify_id))
+    signing_in = saved["user"] is None
+    if signing_in:
+        if not spotify_id:
+            return _back("login", spotify="error", reason="Spotify не повернув ідентифікатор акаунта")
+        user = await db.get(User, linked.user_id) if linked else await _new_user(db, profile)
+        saved["user"] = user.id
+    elif linked and linked.user_id != saved["user"]:
+        return _back(spotify="error", reason="Цей Spotify уже підключений до іншого акаунта MusicMind")
     account = await _account(db, saved["user"], "spotify")
     if account is None:
         account = ExternalAccount(user_id=saved["user"], provider="spotify")
         db.add(account)
+    account.external_id = spotify_id or None
     account.external_username = profile.get("display_name") or profile.get("id", "spotify")
     account.access_token_enc = encrypt(tokens["access_token"])
     account.refresh_token_enc = encrypt(tokens["refresh_token"])
     account.expires_at = datetime.now(UTC) + timedelta(seconds=tokens.get("expires_in", 3600))
     await db.commit()
     job = await _start_import(db, saved["user"], "spotify")
-    return _back(spotify="connected", job=job.id)
+    response = _back(spotify="connected", job=job.id)
+    if signing_in:
+        await auth.open_session(db, await db.get(User, saved["user"]), request, response)
+    return response
 
 
 @router.post("/integrations/{provider}/import", status_code=202)

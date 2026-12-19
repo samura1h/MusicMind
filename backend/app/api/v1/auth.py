@@ -24,7 +24,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 COOKIE = "mm_refresh"
 
 
-async def _session(db: DB, user: User, request: Request, response: Response) -> dict:
+async def open_session(db: DB, user: User, request: Request, response: Response) -> dict:
     token = new_refresh_token()
     db.add(RefreshToken(user_id=user.id, token_hash=token_hash(token), expires_at=datetime.now(UTC) + REFRESH_TTL))
     await db.commit()
@@ -34,7 +34,7 @@ async def _session(db: DB, user: User, request: Request, response: Response) -> 
             "user": serialize.user(user) | {"email": user.email}}
 
 
-async def _free_username(db: DB, email: str) -> str:
+async def free_username(db: DB, email: str) -> str:
     base = re.sub(r"[^a-z0-9_]", "", email.split("@")[0].lower())[:24] or "user"
     name = base if len(base) >= 3 else f"{base}_mm"
     while await db.scalar(select(User.id).where(User.username == name)):
@@ -49,12 +49,12 @@ async def register(data: Register, db: DB, request: Request, response: Response)
         raise AppError(409, "email_taken", "Цей email уже зареєстрований")
     if data.username and await db.scalar(select(User.id).where(User.username == data.username)):
         raise AppError(409, "username_taken", "Такий нікнейм уже зайнятий")
-    username = data.username or await _free_username(db, email)
+    username = data.username or await free_username(db, email)
     user = User(email=email, username=username, password_hash=hash_password(data.password),
                 display_name=(data.display_name or "").strip() or username)
     db.add(user)
     await db.flush()
-    return await _session(db, user, request, response)
+    return await open_session(db, user, request, response)
 
 
 @router.post("/login")
@@ -66,7 +66,7 @@ async def login(data: Login, db: DB, request: Request, response: Response):
     user = await db.scalar(select(User).where(func.lower(User.email) == email))
     if not user or not verify_password(data.password, user.password_hash):
         raise AppError(401, "bad_credentials", "Неправильний email або пароль")
-    return await _session(db, user, request, response)
+    return await open_session(db, user, request, response)
 
 
 @router.post("/refresh")
@@ -76,7 +76,7 @@ async def refresh(db: DB, request: Request, response: Response, mm_refresh: str 
     if not row or row.revoked or row.expires_at < datetime.now(UTC):
         raise AppError(401, "no_session", "Увійдіть ще раз")
     row.revoked = True  # rotation: a refresh token works once
-    return await _session(db, await db.get(User, row.user_id), request, response)
+    return await open_session(db, await db.get(User, row.user_id), request, response)
 
 
 @router.post("/logout", status_code=204)

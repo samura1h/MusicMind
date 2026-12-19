@@ -13,7 +13,7 @@ from app.integrations.base import ProviderError, request_json
 AUTH_URL = "https://accounts.spotify.com/authorize"
 TOKEN_URL = "https://accounts.spotify.com/api/token"
 API = "https://api.spotify.com/v1"
-SCOPES = "user-top-read user-read-recently-played"
+SCOPES = "user-top-read user-read-recently-played user-library-read"
 
 
 def new_pkce() -> tuple[str, str]:

@@ -99,3 +99,62 @@ async def test_spotify_connect_and_import(client, jobs):
 async def test_spotify_callback_rejects_foreign_state(client):
     response = await client.get(f"{API}/integrations/spotify/callback?code=abc&state=forged")
     assert response.status_code == 303 and "spotify=error" in response.headers["location"]
+
+
+@respx.mock
+async def test_country_chart_and_album_import(client):
+    respx.get(url__startswith="https://rss.marketingtools.apple.com/api/v2/ua/").respond(json={"feed": {"results": [
+        {"id": "1", "name": "Album", "artistName": "Artist", "artworkUrl100": "https://a/100x100bb.jpg", "url": "u"}]}})
+    respx.get("https://itunes.apple.com/lookup").respond(json={"results": [{
+        "collectionName": "Album", "artistName": "Artist", "artworkUrl100": "https://a/100x100bb.jpg",
+        "releaseDate": "2026-01-01", "primaryGenreName": "Pop"}]})
+    chart = (await client.get(f"{API}/charts/country?country=ua")).json()
+    assert chart[0]["coverUrl"] == "https://a/600x600bb.jpg"
+    assert (await client.get(f"{API}/charts/country?country=../x")).status_code == 422
+    body = {"source": "apple", "id": "1", "country": "ua"}
+    assert (await client.post(f"{API}/catalog/import", json=body)).status_code == 401
+    user = await sign_up(client, "anna")
+    first = (await client.post(f"{API}/catalog/import", json=body, headers=user["headers"])).json()
+    again = (await client.post(f"{API}/catalog/import", json=body, headers=user["headers"])).json()
+    assert first == again
+    page = (await client.get(f"{API}/albums/{first['id']}")).json()
+    assert page["year"] == 2026 and page["tags"] == [{"tag": "pop", "weight": 100}]
+
+
+@respx.mock
+async def test_sign_in_with_spotify(client, jobs):
+    respx.post("https://accounts.spotify.com/api/token").respond(
+        json={"access_token": "AT", "refresh_token": "RT", "expires_in": 3600})
+    respx.get("https://api.spotify.com/v1/me").respond(json={"id": "sp-42", "display_name": "Anna K"})
+    ids = []
+    for _ in range(2):  # the second sign-in must reuse the account
+        url = (await client.get(f"{API}/auth/spotify/authorize")).json()["url"]
+        state = parse_qs(urlparse(url).query)["state"][0]
+        done = await client.get(f"{API}/integrations/spotify/callback?code=abc&state={state}")
+        assert "spotify=connected" in done.headers["location"]
+        session = (await client.post(f"{API}/auth/refresh")).json()
+        ids.append(session["user"]["id"])
+        assert session["user"]["displayName"] == "Anna K"
+    assert ids[0] == ids[1]
+
+
+@respx.mock
+async def test_spotify_album_is_added_without_musicbrainz(client, jobs):
+    album = {"id": "a" * 22, "name": "New One", "album_type": "album", "release_date": "2026-05-05",
+             "artists": [{"name": "Someone"}], "images": [{"url": "https://i/cover.jpg"}]}
+    track = {"name": "Song", "artists": [{"name": "Someone"}], "album": album}
+    respx.post("https://accounts.spotify.com/api/token").respond(
+        json={"access_token": "AT", "refresh_token": "RT", "expires_in": 3600})
+    respx.get("https://api.spotify.com/v1/me").respond(json={"id": "sp-1", "display_name": "Anna"})
+    respx.get("https://api.spotify.com/v1/me/player/recently-played").respond(json={"items": []})
+    respx.get("https://api.spotify.com/v1/me/top/tracks").respond(json={"items": [track]})
+    respx.get("https://api.spotify.com/v1/me/albums").respond(json={"items": [{"album": album}]})
+    user = await sign_up(client, "anna")
+    url = (await client.get(f"{API}/integrations/spotify/authorize", headers=user["headers"])).json()["url"]
+    state = parse_qs(urlparse(url).query)["state"][0]
+    await client.get(f"{API}/integrations/spotify/callback?code=abc&state={state}")
+    await imports.run_import(jobs[-1][1][0])
+    albums = (await client.get(f"{API}/snapshot")).json()["albums"]
+    assert [(a["title"], a["spotifyId"], a["coverUrl"]) for a in albums] == [("New One", "a" * 22, "https://i/cover.jpg")]
+    library = (await client.get(f"{API}/integrations/spotify/library", headers=user["headers"])).json()
+    assert library["saved"][0]["title"] == "New One" and library["recent"] == []

@@ -14,7 +14,7 @@ from app.core.security import decrypt, encrypt
 from app.integrations import lastfm, spotify
 from app.models import Artist, ExternalAccount, ImportJob, Listen, new_id
 from app.repositories import catalog as repo
-from app.services import analytics, catalog
+from app.services import analytics, catalog, external
 
 log = logging.getLogger("imports")
 MAX_PAGES = 25  # 5000 scrobbles
@@ -33,7 +33,11 @@ async def save_listens(db: AsyncSession, job: ImportJob, items: list[dict]) -> i
         album_id = None
         if title:
             existing = await repo.album_by_names(db, artist_name, title)
-            if existing:
+            meta = next((i.get("meta") for i in items
+                         if i["artist"] == artist_name and i["album"] == title and i.get("meta")), None)
+            if meta:  # Spotify sends cover and id: no MusicBrainz lookup needed
+                album_id = (await external.add_album(db, **meta)).id
+            elif existing:
                 album_id = existing.id
             elif lookups < MAX_NEW_ALBUMS:
                 lookups += 1
@@ -97,7 +101,8 @@ def _spotify_item(track: dict, played_at: datetime, source: str) -> dict:
     album = track.get("album") or {}
     return {"artist": track["artists"][0]["name"],
             "album": "" if album.get("album_type") == "single" else album.get("name", ""),
-            "track": track["name"], "played_at": played_at, "source": source}
+            "track": track["name"], "played_at": played_at, "source": source,
+            "meta": external.from_spotify(album) if album.get("id") and album.get("album_type") != "single" else None}
 
 
 async def collect_spotify(db: AsyncSession, account: ExternalAccount) -> list[dict]:

@@ -95,7 +95,7 @@ test("скарга на рецензію → модератор приховує
 test("гість не може оцінити", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  for (const path of ["/", "/charts", "/search?q=a", "/me/taste", "/me/discover", "/settings", "/u/sofia"]) {
+  for (const path of ["/", "/charts", "/charts?tab=local", "/search?q=a", "/me/taste", "/me/discover", "/settings", "/u/sofia"]) {
     await page.goto(path);
     await expect(page.locator("main")).toBeVisible();
   }

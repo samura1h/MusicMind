@@ -6,6 +6,7 @@ import { download } from "@/api/client";
 import { PageHeader } from "@/components/AppShell";
 import { BarList, IndexMeter, TasteRadar } from "@/components/charts";
 import { Waveform } from "@/components/Waveform";
+import { Recommendations } from "@/components/Recommendations";
 import { Avatar, Button, EmptyState, Select, useToast } from "@/components/ui";
 import { count, decimal, num, percent } from "@/lib/format";
 
@@ -138,6 +139,7 @@ export default function TastePage() {
           </ul>
         </section>
       </div>
+      <Recommendations />
     </div>
   );
 }

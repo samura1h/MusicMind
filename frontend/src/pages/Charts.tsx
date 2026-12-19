@@ -2,14 +2,16 @@ import { useSearchParams } from "react-router-dom";
 import { allTags, useDb } from "@/api/db";
 import { AlbumRow } from "@/components/cards";
 import { PageHeader } from "@/components/AppShell";
+import { Segmented } from "@/components/ui";
 import { EmptyState, ScoreBadge, Select } from "@/components/ui";
 import { Waveform } from "@/components/Waveform";
 import { count, decimal } from "@/lib/format";
 import { BarChart3 } from "lucide-react";
+import { CountryChart } from "@/components/CountryChart";
 
 const decades = [1970, 1980, 1990, 2000, 2010];
 
-export default function ChartsPage() {
+function MusicMindChart() {
   const [params, setParams] = useSearchParams();
   const genre = params.get("genre") ?? "";
   const decade = params.get("decade") ?? "";
@@ -23,17 +25,11 @@ export default function ChartsPage() {
 
   return (
     <div>
-      <PageHeader
-        title={genre ? `Найкраще: ${genre}` : "Найкращі альбоми"}
-        actions={
-          <div className="flex gap-2">
+      <div className="mb-4 flex flex-wrap gap-2">
             <Select id="genre" label="Жанр" value={genre} onChange={(v) => update("genre", v)} options={[{ value: "", label: "Усі жанри" }, ...allTags(db.albums).map((t) => ({ value: t, label: t }))]} />
             <Select id="decade" label="Десятиліття" value={decade} onChange={(v) => update("decade", v)} options={[{ value: "", label: "Усі роки" }, ...decades.map((d) => ({ value: String(d), label: `${d}-ті` }))]} />
-          </div>
-        }
-      >
-        Порядок — за зваженим рейтингом: альбом із кількома оцінками не обійде класику з сотнями.
-      </PageHeader>
+      </div>
+      <p className="mb-4 max-w-[62ch] text-sm text-ink-2">Порядок — за зваженим рейтингом: альбом із кількома оцінками не обійде класику з сотнями.</p>
 
       {rows.length === 0 ? (
         <EmptyState icon={<BarChart3 size={22} />} title="За цими фільтрами альбомів немає">Спробуйте інше десятиліття або приберіть жанр.</EmptyState>
@@ -55,6 +51,22 @@ export default function ChartsPage() {
           ))}
         </ol>
       )}
+    </div>
+  );
+}
+
+export default function ChartsPage() {
+  const [params, setParams] = useSearchParams();
+  // Посилання з жанром веде одразу в чарт MusicMind
+  const tab = params.get("tab") ?? (params.get("genre") ? "local" : "country");
+  return (
+    <div>
+      <PageHeader title="Чарти" />
+      <div className="mb-6">
+        <Segmented label="Який чарт" value={tab} onChange={(v) => setParams({ tab: v }, { replace: true })}
+          options={[{ value: "country", label: "За країнами" }, { value: "local", label: "Оцінки MusicMind" }]} />
+      </div>
+      {tab === "country" ? <CountryChart /> : <MusicMindChart />}
     </div>
   );
 }

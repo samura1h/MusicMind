@@ -72,11 +72,13 @@ class RefreshToken(Base):
 
 class ExternalAccount(Base):
     __tablename__ = "external_accounts"
-    __table_args__ = (UniqueConstraint("user_id", "provider"),)
+    __table_args__ = (UniqueConstraint("user_id", "provider"),
+                      UniqueConstraint("provider", "external_id", name="uq_external_identity"))
     id: Mapped[str] = pk()
     user_id: Mapped[str] = fk("users.id")
     provider: Mapped[str] = mapped_column(String(16))
     external_username: Mapped[str] = mapped_column(String(128))
+    external_id: Mapped[str | None] = mapped_column(String(128))
     access_token_enc: Mapped[str | None] = mapped_column(Text)
     refresh_token_enc: Mapped[str | None] = mapped_column(Text)
     expires_at: Mapped[datetime | None]

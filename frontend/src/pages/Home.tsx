@@ -52,7 +52,7 @@ export default function Home() {
             </EmptyState>
           )}
 
-          <Section title="Для вас" action={<TextLink to="/me/discover">Усі рекомендації</TextLink>} className="mt-12">
+          <Section title="Радить MusicMind" action={<TextLink to="/me/taste">Усі рекомендації</TextLink>} className="mt-12">
             <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3">
               {recs.map((r) => (
                 <AlbumCard key={r.album.id} album={r.album} rating={db.stats(r.album.id).weighted} caption={r.why[0].toUpperCase() + r.why.slice(1)} />

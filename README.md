@@ -17,6 +17,10 @@ FastAPI + PostgreSQL + Redis + ARQ, React + TypeScript + Vite.
 
 ## Ключі зовнішніх API
 
+Найпростіше для Spotify: запустіть `setup-spotify.ps1` (потрібен лише Client ID; секрет необов'язковий).
+Вхід через Spotify і бібліотека працюють для акаунтів, доданих у User Management (до 5).
+Чарти країн беруться з Apple Music і ключів не потребують.
+
 **Spotify** (власнику застосунку потрібен Premium, до 5 користувачів):
 1. https://developer.spotify.com/dashboard → Create app, API: Web API.
 2. Redirect URI: `http://127.0.0.1:8080/api/v1/integrations/spotify/callback`
