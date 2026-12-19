@@ -4,7 +4,7 @@ import { api } from "@/api/client";
 import { useApp } from "@/store/app";
 import { Button, Segmented, Select, Skeleton, useToast } from "@/components/ui";
 
-interface Item { id: string; title: string; artist: string; coverUrl: string; url?: string }
+interface Item { id: string; title: string; artist: string; coverUrl: string; url?: string; genre: string | null }
 
 const CODES = ["ua", "us", "gb", "pl", "de", "fr", "es", "it", "nl", "se", "cz", "tr", "ca", "br", "mx", "jp", "kr", "au"];
 const names = new Intl.DisplayNames(["uk"], { type: "region" });
@@ -68,7 +68,7 @@ export function CountryChart() {
               <img src={x.coverUrl} alt="" loading="lazy" className="h-14 w-14 shrink-0 rounded-[var(--radius-xs)] object-cover" />
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{x.title}</p>
-                <p className="truncate text-sm text-ink-2">{x.artist}</p>
+                <p className="truncate text-sm text-ink-2">{x.artist}{x.genre && <span className="text-ink-3"> · {x.genre}</span>}</p>
               </div>
               {kind === "albums" && (
                 <Button size="sm" disabled={busy !== ""} onClick={() => open(x.id).catch((e: Error) => toast(e.message))}>

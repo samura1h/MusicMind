@@ -112,10 +112,21 @@ async def collect_spotify(db: AsyncSession, account: ExternalAccount) -> list[di
     recent = await spotify.get(token, "me/player/recently-played", limit=50)
     items = [_spotify_item(x["track"], datetime.fromisoformat(x["played_at"].replace("Z", "+00:00")), "spotify")
              for x in recent.get("items", [])]
-    top = await spotify.get(token, "me/top/tracks", time_range="medium_term", limit=50)
-    # Top tracks carry no timestamps: they are a snapshot, replaced on every import.
-    items += [_spotify_item(t, now - timedelta(seconds=rank), "spotify_top")
-              for rank, t in enumerate(top.get("items", []), start=1)]
+    # Recent plays alone are too narrow for a genre profile: add the favourites of all three
+    # periods and the saved albums. They carry no play times: a snapshot, replaced on every import.
+    tracks: dict[tuple[str, str], dict] = {}
+    for period in ("short_term", "medium_term", "long_term"):
+        top = await spotify.get(token, "me/top/tracks", time_range=period, limit=50)
+        for t in top.get("items", []):
+            tracks.setdefault((t["artists"][0]["name"], t["name"]), t)
+    snapshot = [_spotify_item(t, now, "spotify_top") for t in tracks.values()]
+    saved = await spotify.get(token, "me/albums", limit=50)
+    snapshot += [_spotify_item({"name": x["album"]["name"], "artists": x["album"]["artists"], "album": x["album"]},
+                               now, "spotify_top")
+                 for x in saved.get("items", []) if x.get("album", {}).get("album_type") != "single"]
+    for rank, item in enumerate(snapshot, start=1):
+        item["played_at"] = now - timedelta(seconds=rank)
+    items += snapshot
     return items
 
 

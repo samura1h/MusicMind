@@ -28,6 +28,8 @@ export default function DiscoverPage() {
     if (connected) api<Library>("/integrations/spotify/library").then(setLibrary, (e: Error) => setError(e.message));
   }, [connected]);
 
+  const genreOf = (name: string) => db.artists.find((x) => x.name.toLowerCase() === name.toLowerCase())?.tags[0]?.tag;
+
   const open = async (id: string) => {
     let albumId = "";
     if (await run(async () => { albumId = (await api<{ id: string }>("/catalog/import", "POST", { source: "spotify", id })).id; })) {
@@ -58,6 +60,7 @@ export default function DiscoverPage() {
                     {a.coverUrl && <img src={a.coverUrl} alt="" loading="lazy" className="aspect-square w-full rounded-[var(--radius-xs)] object-cover" />}
                     <span className="mt-2 block truncate font-medium">{a.title}</span>
                     <span className="block truncate text-sm text-ink-2">{a.artist}</span>
+                    <span className="block truncate text-xs text-ink-3">{genreOf(a.artist)}</span>
                   </button>
                 </li>
               ))}

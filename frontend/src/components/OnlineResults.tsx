@@ -5,7 +5,7 @@ import { useDb } from "@/api/db";
 import { useApp } from "@/store/app";
 import { useToast } from "@/components/ui";
 
-interface AlbumHit { id: string; title: string; artist: string; coverUrl: string; year: string | null }
+interface AlbumHit { id: string; title: string; artist: string; coverUrl: string; year: string | null; genre: string | null }
 interface SongHit extends AlbumHit { albumId: string; album: string }
 interface ArtistHit { id: string; name: string; genre: string | null }
 interface Found { artists: ArtistHit[]; songs: SongHit[]; albums: AlbumHit[] }
@@ -76,9 +76,9 @@ export function OnlineResults({ q }: { q: string }) {
     <>
       {group("Гурти й виконавці", artists.map((a) => row(`artist-${a.id}`, null, a.name, a.genre ?? "Виконавець",
         () => open(`artist-${a.id}`, "artist", "/catalog/import-artist", { id: a.id, name: a.name, country: "ua" }))))}
-      {group("Пісні", songs.map((s) => row(`song-${s.id}`, s.coverUrl, s.title, `${s.artist} · ${s.album}`,
+      {group("Пісні", songs.map((s) => row(`song-${s.id}`, s.coverUrl, s.title, [s.artist, s.album, s.genre].filter(Boolean).join(" · "),
         () => openAlbum(`song-${s.id}`, s.albumId))))}
-      {group("Альбоми з Apple Music", albums.map((a) => row(`album-${a.id}`, a.coverUrl, a.title, a.year ? `${a.artist} · ${a.year}` : a.artist,
+      {group("Альбоми з Apple Music", albums.map((a) => row(`album-${a.id}`, a.coverUrl, a.title, [a.artist, a.year, a.genre].filter(Boolean).join(" · "),
         () => openAlbum(`album-${a.id}`, a.id))))}
       {!artists.length && !songs.length && !albums.length && <p className="mt-10 text-sm text-ink-3">В Apple Music теж нічого не знайдено.</p>}
     </>

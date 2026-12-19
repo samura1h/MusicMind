@@ -71,6 +71,7 @@ async def test_spotify_connect_and_import(client, jobs):
     respx.get("https://api.spotify.com/v1/me/player/recently-played").respond(
         json={"items": [{"track": track, "played_at": "2026-12-01T10:00:00.000Z"}]})
     respx.get("https://api.spotify.com/v1/me/top/tracks").respond(json={"items": [track]})
+    respx.get("https://api.spotify.com/v1/me/albums").respond(json={"items": []})
 
     user = await sign_up(client, "anna")
     url = (await client.get(f"{API}/integrations/spotify/authorize", headers=user["headers"])).json()["url"]
@@ -120,7 +121,7 @@ async def test_country_chart_and_album_import(client):
     again = (await client.post(f"{API}/catalog/import", json=body, headers=user["headers"])).json()
     assert first == again
     page = (await client.get(f"{API}/albums/{first['id']}")).json()
-    assert page["year"] == 2026 and page["tags"] == [{"tag": "pop", "weight": 100}]
+    assert page["year"] == 2026 and page["tags"] == [{"tag": "pop", "weight": 40}]
 
 
 @respx.mock

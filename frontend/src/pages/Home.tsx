@@ -117,7 +117,7 @@ function NextToRate({ albumId, plays, onRate, onSkip }: { albumId: string; plays
         <p className="num text-sm text-ink-3">{count(plays, ["прослуховування", "прослуховування", "прослуховувань"])} в історії</p>
         <h2 id="next-title" className="mt-1 text-2xl font-semibold"><Link to={`/album/${album.id}`} className="hover:text-accent">{album.title}</Link></h2>
         <p className="text-ink-2">
-          <Link to={`/artist/${album.artistId}`} className="hover:text-ink">{artistOf(album).name}</Link> · <span className="num">{album.year}</span>
+          <Link to={`/artist/${album.artistId}`} className="hover:text-ink">{artistOf(album).name}</Link> · <span className="num">{album.year}</span>{album.tags[0] && ` · ${album.tags[0].tag}`}
         </p>
         <div className="mt-auto pt-6"><RatingInput onChange={onRate} label="Як вам цей альбом?" /></div>
         <div className="mt-4 flex gap-2">

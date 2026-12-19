@@ -28,6 +28,7 @@ export function AlbumCard({ album, rating, mine, caption }: {
         <p className="truncate text-sm text-ink-2">
           {artist.name} · <span className="num">{album.year}</span>
         </p>
+        {album.tags[0] && <p className="truncate text-xs text-ink-3">{album.tags[0].tag}</p>}
         {mine !== undefined && <p className="num mt-0.5 text-xs text-ink-3">Ваша оцінка {fmt(mine)}</p>}
         {caption && <p className="mt-0.5 line-clamp-2 text-xs text-ink-3">{caption}</p>}
       </div>
@@ -45,7 +46,7 @@ export function AlbumRow({ album, rank, right }: { album: Album; rank?: number; 
       <div className="min-w-0 flex-1">
         <Link to={`/album/${album.id}`} className="block truncate font-medium hover:text-accent">{album.title}</Link>
         <Link to={`/artist/${album.artistId}`} className="block truncate text-sm text-ink-2 hover:text-ink">
-          {artistOf(album).name} <span className="text-ink-3">· <span className="num">{album.year}</span></span>
+          {artistOf(album).name} <span className="text-ink-3">· <span className="num">{album.year}</span>{album.tags[0] && ` · ${album.tags[0].tag}`}</span>
         </Link>
       </div>
       {right}

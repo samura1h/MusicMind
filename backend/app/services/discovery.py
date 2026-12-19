@@ -15,7 +15,7 @@ from app.repositories import catalog as repo
 from app.services import catalog, external
 
 log = logging.getLogger("discovery")
-COARSE = 40  # weight of the rough fallback genre: such artists are asked again next time
+COARSE = external.COARSE
 TOP_ARTISTS = 12
 NEW_ARTISTS = 30
 
@@ -146,8 +146,10 @@ async def add_similar(db: AsyncSession, user_id: str) -> int:
 
 
 async def refresh(db: AsyncSession, user_id: str) -> None:
-    for artist in await favourite_artists(db, user_id):
+    for n, artist in enumerate(await favourite_artists(db, user_id), start=1):
         await tag_artist(db, artist)
+        if n % 10 == 0:  # MusicBrainz is slow: show genres as they arrive
+            await inherit_album_tags(db)
     await inherit_album_tags(db)
     added = await add_similar(db, user_id)
     await inherit_album_tags(db)

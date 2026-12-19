@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Bookmark, BookmarkCheck, ExternalLink, ListMusic, PenLine } from "lucide-react";
 import { albumsById, artistOf, useDb } from "@/api/db";
@@ -8,6 +8,7 @@ import { AddToList } from "@/components/AddToList";
 import { RatingInput } from "@/components/RatingInput";
 import { Waveform } from "@/components/Waveform";
 import { AlbumCard, ReviewCard } from "@/components/cards";
+import { resolveSpotify } from "@/components/Player";
 import { Button, EmptyState, Label, ScoreBadge, Segmented, Textarea, useToast } from "@/components/ui";
 import { cosine, tagsToVector } from "@/lib/model";
 import { count, decimal } from "@/lib/format";
@@ -29,6 +30,10 @@ function AlbumView({ albumId }: { albumId: string }) {
   const { setScore, saveReview, toggleWant } = useApp();
   const want = useApp((s) => s.wantToListen.includes(album.id));
   const toast = useToast();
+  const canResolve = !album.spotifyId && Boolean(db.integrations.spotify.connected);
+
+  // Плеєр на сторінці: альбоми з Apple Music отримують посилання на Spotify при першому відкритті
+  useEffect(() => { if (canResolve) void resolveSpotify(albumId); }, [albumId, canResolve]);
 
   const [sort, setSort] = useState<"popular" | "new">("popular");
   const [writing, setWriting] = useState(false);

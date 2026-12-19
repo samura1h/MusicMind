@@ -32,5 +32,5 @@ async def search(term: str, entity: str, country: str, limit: int) -> list[dict]
 
 async def artist_albums(artist_id: str, country: str) -> list[dict]:
     data = await request_json("apple", "https://itunes.apple.com/lookup", endpoint="lookup/artist", cache_ttl=DAY,
-                              params={"id": artist_id, "country": country, "entity": "album", "limit": 25})
+                              params={"id": artist_id, "country": country, "entity": "album", "limit": 200})
     return [r for r in data.get("results", []) if r.get("wrapperType") == "collection"]

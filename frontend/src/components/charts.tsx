@@ -30,15 +30,15 @@ export function TasteRadar({ tags, compareTags, compareName }: {
 }
 
 /** Горизонтальні смуги: підпис, смуга, значення — для десятиліть і топ-артистів. */
-export function BarList({ rows, format = String, accentFirst }: {
-  rows: { label: string; value: number }[]; format?: (n: number) => string; accentFirst?: boolean;
+export function BarList({ rows, format = String, accentFirst, wide }: {
+  rows: { label: string; value: number }[]; format?: (n: number) => string; accentFirst?: boolean; wide?: boolean;
 }) {
   const max = Math.max(1, ...rows.map((r) => r.value));
   return (
     <ul className="space-y-2.5">
       {rows.map((r, i) => (
-        <li key={r.label} className="grid grid-cols-[5.5rem_1fr_3rem] items-center gap-3 text-sm">
-          <span className="num truncate text-ink-2">{r.label}</span>
+        <li key={r.label} className={cn("grid items-center gap-3 text-sm", wide ? "grid-cols-[9rem_1fr_3rem]" : "grid-cols-[5.5rem_1fr_3rem]")}>
+          <span className="num truncate text-ink-2" title={r.label}>{r.label}</span>
           <span className="h-2.5 rounded-full bg-raised">
             <span
               className={cn("block h-full rounded-full", accentFirst && i === 0 ? "bg-accent" : "bg-series-2/80")}

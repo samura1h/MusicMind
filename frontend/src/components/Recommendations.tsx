@@ -35,7 +35,7 @@ export function Recommendations() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <Link to={`/album/${r.album.id}`} className="block truncate text-[17px] font-semibold hover:text-accent">{r.album.title}</Link>
-                      <Link to={`/artist/${r.album.artistId}`} className="block truncate text-ink-2 hover:text-ink">{artistOf(r.album).name} · <span className="num">{r.album.year}</span></Link>
+                      <Link to={`/artist/${r.album.artistId}`} className="block truncate text-ink-2 hover:text-ink">{artistOf(r.album).name} · <span className="num">{r.album.year}</span>{r.album.tags[0] && ` · ${r.album.tags[0].tag}`}</Link>
                     </div>
                     <ScoreBadge value={db.stats(r.album.id).shown} size="sm" />
                   </div>

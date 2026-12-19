@@ -15,7 +15,9 @@ from app.repositories import catalog as repo
 
 log = logging.getLogger("catalog")
 STALE_AFTER = timedelta(days=30)
-NOISE_TAGS = {"seen live", "favorites", "favourite", "albums i own", "favorite albums", "vinyl", "love"}
+NOISE_TAGS = {"seen live", "favorites", "favourite", "albums i own", "favorite albums", "vinyl", "love",
+              "american", "usa", "estados unidos", "british", "uk", "english", "canadian", "australian",
+              "german", "swedish", "ukrainian"}
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 

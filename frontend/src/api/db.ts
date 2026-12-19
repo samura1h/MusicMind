@@ -61,6 +61,11 @@ function buildDb(data: Snapshot, notInterested: string[]) {
       const d = Math.floor(y / 10) * 10;
       decades.set(d, (decades.get(d) ?? 0) + 1);
     }
+    const playsByArtist = new Map<string, number>();
+    for (const l of ls) {
+      const aid = albumsById.get(l.albumId)!.artistId;
+      playsByArtist.set(aid, (playsByArtist.get(aid) ?? 0) + l.plays);
+    }
     const artistWeight = new Map<string, number>();
     for (const r of rs) {
       const aid = albumsById.get(r.albumId)!.artistId;
@@ -81,6 +86,7 @@ function buildDb(data: Snapshot, notInterested: string[]) {
       distribution: distribution(rs.map((r) => r.score)),
       decades: [...decades.entries()].sort((a, b) => a[0] - b[0]),
       topArtists,
+      artistPlays: [...playsByArtist].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([id, n]) => [artistsById.get(id)!.name, n] as const),
       totalPlays: ls.reduce((a, l) => a + l.plays, 0),
     };
   };

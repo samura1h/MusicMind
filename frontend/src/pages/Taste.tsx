@@ -31,6 +31,7 @@ export default function TastePage() {
   const t = db.taste(db.me.id);
   const others = db.users.filter((u) => u.id !== db.me.id);
   const [cmp, setCmp] = useState("");
+  const [allGenres, setAllGenres] = useState(false);
   const cmpUser = others.find((u) => u.id === cmp);
   const cmpTaste = cmpUser ? db.taste(cmpUser.id) : null;
 
@@ -47,6 +48,7 @@ export default function TastePage() {
 
   const [g1, g2] = t.topTags;
   const myRatings = db.ratingsOf(db.me.id);
+  const genreSum = t.topTags.reduce((sum, [, v]) => sum + v, 0);
 
   return (
     <div>
@@ -105,6 +107,24 @@ export default function TastePage() {
             <div className="mt-6"><Waveform distribution={t.distribution} height={64} /></div>
           </section>
         </div>
+      </div>
+
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <section aria-labelledby="genres" className="rounded-[var(--radius-lg)] border border-line bg-surface p-5">
+          <h2 id="genres" className="mb-5 flex items-baseline justify-between text-lg font-semibold">
+            Усі ваші жанри <span className="num text-sm font-normal text-ink-2">{t.topTags.length}</span>
+          </h2>
+          <BarList wide accentFirst format={(v) => percent(v)} rows={t.topTags.slice(0, allGenres ? undefined : 12).map(([tag, v]) => ({ label: tag, value: v / genreSum }))} />
+          {t.topTags.length > 12 && (
+            <div className="mt-4"><Button size="sm" variant="ghost" onClick={() => setAllGenres(!allGenres)}>{allGenres ? "Згорнути" : "Показати всі жанри"}</Button></div>
+          )}
+        </section>
+        {t.artistPlays.length > 0 && (
+          <section aria-labelledby="plays" className="rounded-[var(--radius-lg)] border border-line bg-surface p-5">
+            <h2 id="plays" className="mb-5 text-lg font-semibold">Кого слухаєте найбільше</h2>
+            <BarList wide rows={t.artistPlays.map(([name, n]) => ({ label: name, value: n }))} />
+          </section>
+        )}
       </div>
 
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
