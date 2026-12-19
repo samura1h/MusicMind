@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
-import { Headphones, SkipForward } from "lucide-react";
+import { Headphones } from "lucide-react";
+import { FriendsActivity } from "@/components/FriendsActivity";
 import { albumsById, artistOf, useDb, usersById } from "@/api/db";
 import { useApp } from "@/store/app";
 import { AlbumCard } from "@/components/cards";
@@ -77,9 +78,9 @@ export default function Home() {
 
         <aside aria-labelledby="feed-title">
           <h2 id="feed-title" className="mb-4 text-xl font-semibold">Що слухають друзі</h2>
-          {feed.length === 0 ? (
-            <EmptyState icon={<Headphones size={22} />} title="Тут поки тихо">Підпишіться на людей зі схожим смаком — їхні оцінки з'являться тут.</EmptyState>
-          ) : (
+          <FriendsActivity />
+          {feed.length > 0 && <h3 className="mb-3 mt-8 font-semibold">Оцінки друзів</h3>}
+          {feed.length > 0 && (
             <ol className="divide-y divide-line rounded-[var(--radius-md)] border border-line bg-surface">
               {feed.map((item, i) => {
                 const user = usersById.get(item.userId)!;
@@ -121,7 +122,7 @@ function NextToRate({ albumId, plays, onRate, onSkip }: { albumId: string; plays
         </p>
         <div className="mt-auto pt-6"><RatingInput onChange={onRate} label="Як вам цей альбом?" /></div>
         <div className="mt-4 flex gap-2">
-          <Button size="sm" onClick={onSkip}><SkipForward size={15} aria-hidden="true" /> Пропустити</Button>
+          <Button size="sm" onClick={onSkip}>Пропустити</Button>
           <Link to={`/album/${album.id}`}><Button size="sm" variant="ghost">Відкрити сторінку альбому</Button></Link>
         </div>
       </div>

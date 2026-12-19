@@ -1,5 +1,6 @@
 """ARQ worker: imports, profile recalculation, album_stats refresh."""
 
+import logging
 from datetime import UTC, datetime, timedelta
 
 from arq import cron, func
@@ -8,9 +9,11 @@ from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.core.db import Session
-from app.models import Album
+from app.models import Album, ExternalAccount
 from app.repositories import ratings as ratings_repo
 from app.services import analytics, catalog, discovery, imports
+
+log = logging.getLogger("worker")
 
 
 async def run_import(ctx, job_id: str):
@@ -48,8 +51,20 @@ async def refresh_stale_albums(ctx):
             await ctx["redis"].enqueue_job("refresh_album", album_id)
 
 
+async def sync_recent_plays(ctx):
+    async with Session() as db:
+        ids = list(await db.scalars(select(ExternalAccount.id).where(ExternalAccount.provider == "spotify")))
+    for account_id in ids:
+        async with Session() as db:  # one broken account must not stop the others
+            try:
+                await imports.sync_recent(db, await db.get(ExternalAccount, account_id))
+            except Exception:
+                log.exception("recent plays of account %s", account_id)
+
+
 class WorkerSettings:
     functions = [func(run_import, timeout=1800, max_tries=1), func(refresh_recommendations, timeout=1800),
                  recompute_profile, refresh_stats, refresh_album]
-    cron_jobs = [cron(refresh_stats, minute=set(range(0, 60, 10))), cron(refresh_stale_albums, hour={3}, minute={0})]
+    cron_jobs = [cron(refresh_stats, minute=set(range(0, 60, 10))),
+                 cron(sync_recent_plays, minute=set(range(2, 60, 5))), cron(refresh_stale_albums, hour={3}, minute={0})]
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)

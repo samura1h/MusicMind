@@ -1,6 +1,10 @@
+from datetime import UTC, datetime
+
+from sqlalchemy import select
+
 from app.core.db import Session
 from app.core.rate_limiter import acquire_slot, hit
-from app.models import Role, User
+from app.models import Artist, Listen, Role, User
 from tests.conftest import make_client, sign_up
 
 API = "/api/v1"
@@ -129,3 +133,23 @@ async def test_analytics_and_reports(client, album):
 async def test_rate_limiter():
     assert [await hit("k", 2, 60) for _ in range(3)] == [True, True, False]
     await acquire_slot("x", 5)
+
+
+async def test_friends_activity_shows_the_latest_real_play(client):
+    me, friend = await sign_up(client, "anna"), await sign_up(client, "boris")
+    async with Session() as db:
+        artist = Artist(name="Band")
+        db.add(artist)
+        await db.flush()
+        friend_id = await db.scalar(select(User.id).where(User.username == "boris"))
+        for track, hour, source in (("Old", 1, "spotify"), ("New", 2, "spotify"), ("Favourite", 3, "spotify_top")):
+            db.add(Listen(user_id=friend_id, artist_id=artist.id, track_title=track, source=source,
+                          played_at=datetime(2026, 1, 1, hour, tzinfo=UTC)))
+        await db.commit()
+    assert (await client.get(f"{API}/activity/friends")).status_code == 401
+    assert (await client.get(f"{API}/activity/friends", headers=me["headers"])).json() == []
+    await client.post(f"{API}/users/boris/follow", headers=me["headers"])
+    rows = (await client.get(f"{API}/activity/friends", headers=me["headers"])).json()
+    assert [(r["userId"], r["track"], r["artist"]) for r in rows] == [(friend_id, "New", "Band")]
+    assert friend
+

@@ -106,12 +106,23 @@ def _spotify_item(track: dict, played_at: datetime, source: str) -> dict:
             "meta": external.from_spotify(album) if album.get("id") and album.get("album_type") != "single" else None}
 
 
+async def _recently_played(token: str) -> list[dict]:
+    recent = await spotify.get(token, "me/player/recently-played", limit=50)
+    return [_spotify_item(x["track"], datetime.fromisoformat(x["played_at"].replace("Z", "+00:00")), "spotify")
+            for x in recent.get("items", [])]
+
+
+async def sync_recent(db: AsyncSession, account: ExternalAccount) -> None:
+    """Light periodic sync that keeps the friends activity fresh."""
+    items = await _recently_played(await spotify_token(db, account))
+    if items:  # the job only carries the user id and progress; it is never stored
+        await save_listens(db, ImportJob(user_id=account.user_id, provider="spotify"), items)
+
+
 async def collect_spotify(db: AsyncSession, account: ExternalAccount) -> list[dict]:
     token = await spotify_token(db, account)
     now = datetime.now(UTC).replace(microsecond=0)
-    recent = await spotify.get(token, "me/player/recently-played", limit=50)
-    items = [_spotify_item(x["track"], datetime.fromisoformat(x["played_at"].replace("Z", "+00:00")), "spotify")
-             for x in recent.get("items", [])]
+    items = await _recently_played(token)
     # Recent plays alone are too narrow for a genre profile: add the favourites of all three
     # periods and the saved albums. They carry no play times: a snapshot, replaced on every import.
     tracks: dict[tuple[str, str], dict] = {}

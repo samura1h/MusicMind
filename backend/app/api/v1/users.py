@@ -3,7 +3,7 @@ from sqlalchemy import select
 
 from app.core.deps import DB, CurrentUser, OptionalUser, Writer
 from app.core.errors import AppError, not_found
-from app.models import Follow, Rating, Review, User
+from app.models import Album, Artist, Follow, Listen, Rating, Review, User
 from app.schemas import ProfilePatch
 from app.services import serialize, snapshot
 
@@ -54,6 +54,23 @@ async def unfollow(username: str, me: Writer, db: DB):
     if row:
         await db.delete(row)
         await db.commit()
+
+
+@router.get("/activity/friends")
+async def friends_activity(me: CurrentUser, db: DB):
+    """The latest track of everyone the user follows, newest first."""
+    latest = (select(Listen).join(Follow, Follow.followee_id == Listen.user_id)
+              # "spotify_top" rows are favourites without a real play time
+              .where(Follow.follower_id == me.id, Listen.source != "spotify_top")
+              .distinct(Listen.user_id).order_by(Listen.user_id, Listen.played_at.desc())).subquery()
+    rows = await db.execute(
+        select(latest.c.user_id, latest.c.track_title, latest.c.played_at, latest.c.album_id, Artist.name,
+               Album.title, Album.cover_url)
+        .join(Artist, Artist.id == latest.c.artist_id).outerjoin(Album, Album.id == latest.c.album_id)
+        .order_by(latest.c.played_at.desc()))
+    return [{"userId": user_id, "track": track, "playedAt": played_at.isoformat(), "albumId": album_id,
+             "artist": artist, "album": album, "coverUrl": cover}
+            for user_id, track, played_at, album_id, artist, album, cover in rows]
 
 
 @router.get("/feed")

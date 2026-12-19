@@ -75,7 +75,7 @@ export function CountryChart() {
                   {busy === x.id ? "Відкриваємо…" : "Відкрити"}
                 </Button>
               )}
-              <a className="shrink-0 text-sm text-accent hover:underline" target="_blank" rel="noreferrer"
+              <a className="pressable inline-flex h-8 shrink-0 items-center rounded-[var(--radius-sm)] border border-line bg-raised px-3 text-sm font-medium text-ink hover:border-accent hover:bg-accent hover:text-accent-ink" target="_blank" rel="noreferrer"
                 href={`https://open.spotify.com/search/${encodeURIComponent(`${x.artist} ${x.title}`)}`}>Spotify</a>
             </li>
           ))}
