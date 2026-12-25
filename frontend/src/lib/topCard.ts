@@ -5,14 +5,14 @@ export interface CardData { name: string; username: string; avatarUrl?: string |
 
 export const CARD_WIDTH = 1080;
 export const CARD_HEIGHT = 1920;
-const INK = "#F4EEE7", INK_2 = "#BDB2A9", INK_3 = "#8F847C", ACCENT = "#FF7A45", GROUND = "#100E0D";
-const FONT = '"Onest Variable", sans-serif';
+export const INK = "#F4EEE7", INK_2 = "#BDB2A9", INK_3 = "#8F847C", ACCENT = "#FF7A45", GROUND = "#100E0D";
+export const FONT = '"Onest Variable", sans-serif';
 const TAU = Math.PI * 2;
-const PAD = 72;
+export const PAD = 72;
 const DISC = { x: 540, y: 725, r: 468 };
 
 /** Через fetch, а не <img src>: інакше браузер заборонить зберегти canvas з чужими картинками. */
-async function load(url?: string | null): Promise<HTMLImageElement | null> {
+export async function load(url?: string | null): Promise<HTMLImageElement | null> {
   if (!url) return null;
   let blobUrl = "";
   try {
@@ -32,7 +32,7 @@ async function load(url?: string | null): Promise<HTMLImageElement | null> {
 }
 
 /** Найвиразніший колір обкладинки: ним підсвічуємо фон. */
-function mainColor(image: HTMLImageElement | null, fallback: string): string {
+export function mainColor(image: HTMLImageElement | null, fallback: string): string {
   if (!image) return fallback;
   const small = document.createElement("canvas");
   small.width = small.height = 12;
@@ -52,12 +52,12 @@ function mainColor(image: HTMLImageElement | null, fallback: string): string {
 
 const alpha = (color: string, a: number) => `color-mix(in srgb, ${color} ${Math.round(a * 100)}%, transparent)`;
 
-function cover(c: CanvasRenderingContext2D, image: HTMLImageElement, x: number, y: number, size: number) {
+export function cover(c: CanvasRenderingContext2D, image: HTMLImageElement, x: number, y: number, size: number) {
   const side = Math.min(image.naturalWidth, image.naturalHeight);
   c.drawImage(image, (image.naturalWidth - side) / 2, (image.naturalHeight - side) / 2, side, side, x, y, size, size);
 }
 
-function text(c: CanvasRenderingContext2D, value: string, x: number, y: number, size: number, color: string, weight: number, max = Infinity) {
+export function text(c: CanvasRenderingContext2D, value: string, x: number, y: number, size: number, color: string, weight: number, max = Infinity) {
   c.font = `${weight} ${size}px ${FONT}`;
   c.fillStyle = color;
   let line = value;
@@ -67,6 +67,34 @@ function text(c: CanvasRenderingContext2D, value: string, x: number, y: number, 
     line = `${chars.join("").trimEnd()}…`;
   }
   c.fillText(line, x, y);
+}
+
+/** Темне тло, підсвічене трьома кольорами обкладинок. */
+export function backdrop(c: CanvasRenderingContext2D, colors: string[]) {
+  c.fillStyle = GROUND;
+  c.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
+  const glow = (x: number, y: number, r: number, color: string, a: number) => {
+    const g = c.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, alpha(color, a));
+    g.addColorStop(1, alpha(color, 0));
+    c.fillStyle = g;
+    c.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
+  };
+  glow(150, 200, 1100, colors[0], 0.6);
+  glow(1050, 900, 1000, colors[1 % colors.length], 0.45);
+  glow(200, 1750, 900, colors[2 % colors.length], 0.35);
+  c.fillStyle = "rgb(16 14 13 / 0.28)";
+  c.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
+}
+
+/** Зберігає намальоване як PNG; false — браузер не віддав картинки. */
+export async function saveCanvas(canvas: HTMLCanvasElement, name: string) {
+  const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
+  if (!blob) return false;
+  const url = URL.createObjectURL(blob);
+  Object.assign(document.createElement("a"), { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return true;
 }
 
 /** Найменший квадрат, що закриває видиму частину сектора (середину ховає наклейка). */
@@ -193,21 +221,7 @@ export async function drawTopCard(canvas: HTMLCanvasElement, card: CardData, can
   const c = canvas.getContext("2d")!;
   const [discItems, discImages] = card.albums.length ? [card.albums, albums] : [card.songs, songs];
 
-  c.fillStyle = GROUND;
-  c.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
-  const glow = (x: number, y: number, r: number, color: string, a: number) => {
-    const g = c.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, alpha(color, a));
-    g.addColorStop(1, alpha(color, 0));
-    c.fillStyle = g;
-    c.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
-  };
-  const colors = discItems.map((item, i) => mainColor(discImages[i], item.color));
-  glow(150, 200, 1100, colors[0], 0.6);
-  glow(1050, 900, 1000, colors[1 % colors.length], 0.45);
-  glow(200, 1750, 900, colors[2 % colors.length], 0.35);
-  c.fillStyle = "rgb(16 14 13 / 0.28)";
-  c.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
+  backdrop(c, discItems.map((item, i) => mainColor(discImages[i], item.color)));
 
   text(c, card.name, PAD, 140, 84, INK, 700, 660);
   text(c, `@${card.username}`, PAD, 190, 32, INK_2, 400, 660);

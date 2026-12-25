@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { BarChart3, Compass, Headphones, Home, LogIn, Search, Settings, Shield, Sparkles, UserRound } from "lucide-react";
+import { BarChart3, Bell, Compass, Headphones, Home, LogIn, Search, Settings, Shield, Sparkles, UserRound } from "lucide-react";
 import { useDb } from "@/api/db";
 import type { Album } from "@/api/types";
 import { useApp } from "@/store/app";
@@ -115,6 +115,24 @@ function SearchBox() {
   );
 }
 
+/** Дзвіночок із кількістю нових сповіщень; перевіряємо щохвилини. */
+function Notices() {
+  const unread = useApp((s) => s.unread);
+  const check = useApp((s) => s.checkNotifications);
+  useEffect(() => {
+    void check();
+    const timer = setInterval(() => void check(), 60_000);
+    return () => clearInterval(timer);
+  }, [check]);
+  return (
+    <Link to="/me/notifications" className="relative grid h-10 w-10 shrink-0 place-items-center rounded-full text-ink-2 hover:bg-raised hover:text-ink"
+      aria-label={unread ? `Сповіщення, нових: ${unread}` : "Сповіщення"}>
+      <Bell size={20} aria-hidden="true" />
+      {unread > 0 && <span aria-hidden="true" className="num absolute right-0.5 top-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-accent px-1 text-[11px] font-semibold text-accent-ink">{unread > 9 ? "9+" : unread}</span>}
+    </Link>
+  );
+}
+
 export function AppShell() {
   const db = useDb();
   const problem = useApp((s) => s.problem);
@@ -170,7 +188,11 @@ export function AppShell() {
           <div className="mx-auto flex h-16 max-w-[1180px] items-center gap-4 px-4 md:px-8">
             <Logo className="md:hidden" />
             <div className="hidden flex-1 md:block"><SearchBox /></div>
-            <Link to="/search" className="ml-auto text-ink-2 md:hidden" aria-label="Пошук"><Search size={20} /></Link>
+            <div className="ml-auto flex items-center gap-1">
+              <Link to="/search" className="grid h-10 w-10 place-items-center text-ink-2 md:hidden" aria-label="Пошук"><Search size={20} /></Link>
+              {signedIn && <Notices key={db.me.id} />}
+              <Link to="/settings" className="grid h-10 w-10 place-items-center text-ink-2 md:hidden" aria-label="Налаштування"><Settings size={20} /></Link>
+            </div>
           </div>
         </header>
         <main id="main" className="relative isolate mx-auto max-w-[1180px] px-4 py-8 md:px-8 md:py-10">

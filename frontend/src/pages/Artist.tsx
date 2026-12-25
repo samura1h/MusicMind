@@ -3,6 +3,7 @@ import { artistsById, useDb } from "@/api/db";
 import { QuickRate } from "@/components/AlbumRating";
 import { Backdrop } from "@/components/Backdrop";
 import { AlbumCard } from "@/components/cards";
+import { PhotoPicker } from "@/components/PhotoPicker";
 import { ArtistPhoto } from "@/components/ArtistPhoto";
 import { compact, count } from "@/lib/format";
 import NotFound from "./NotFound";
@@ -49,8 +50,9 @@ export default function ArtistPage() {
           </div>
         </div>
       )}
+      {db.me.role !== "user" && <PhotoPicker artist={artist} />}
       </div>
-      <div className="w-32 shrink-0 md:w-72"><ArtistPhoto artist={artist} priority className="rounded-[var(--radius-lg)]" /></div>
+      <div className="w-32 shrink-0 md:w-72"><ArtistPhoto key={artist.imageUrl} artist={artist} priority className="rounded-[var(--radius-lg)]" /></div>
       </div>
 
       <div className="mt-12 grid grid-cols-1 gap-12 lg:grid-cols-[1fr_300px]">

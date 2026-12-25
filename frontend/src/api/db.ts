@@ -36,7 +36,8 @@ function buildDb(data: Snapshot, notInterested: string[]) {
   // У формулах і на картках — бал з урахуванням пісень (2.8); у розподілі й на шкалі — те, що людина поставила
   const valued = ratings.map((r) => ({ ...r, score: r.value ?? r.score }));
   const valueBy = new Map(valued.map((r) => [`${r.userId}/${r.albumId}`, r.score]));
-  const reviews = data.reviews.map((r) => ({ ...r, score: valueBy.get(`${r.userId}/${r.albumId}`) ?? r.score }));
+  const { reviews } = data;
+  const mainOf = new Map(albums.flatMap((a) => a.editions.map((e) => [e.id, a.id] as const)));
   const valuesOf = (userId: string) => valued.filter((r) => r.userId === userId);
   const byAlbum = new Map<string, number[]>();
   for (const r of valued) byAlbum.set(r.albumId, [...(byAlbum.get(r.albumId) ?? []), r.score]);
@@ -53,6 +54,8 @@ function buildDb(data: Snapshot, notInterested: string[]) {
   }
 
   const trackScores = new Map(data.trackRatings.map((r) => [r.trackId, r.score]));
+  const songScores = new Map<string, number[]>();
+  for (const r of data.trackRatings) songScores.set(r.albumId, [...(songScores.get(r.albumId) ?? []), r.score]);
   const listensOf = (userId: string) => data.listens.filter((l) => l.userId === userId && albumsById.has(l.albumId));
 
   const taste = (userId: string) => {
@@ -102,12 +105,15 @@ function buildDb(data: Snapshot, notInterested: string[]) {
   };
 
   const rarity = tagRarity(albums);
-  const recommendations = (userId: string) => {
+  /** `fits` звужує поради ще до правила «не більше двох альбомів артиста»; newOnly — лише незнайомі артисти. */
+  const recommendations = (userId: string, fits: (album: Album) => boolean = () => true, newOnly = false) => {
     const t = taste(userId);
     const rated = new Set(valuesOf(userId).map((r) => r.albumId));
     const listened = new Set(listensOf(userId).map((l) => l.albumId));
     const favArtists = t.artistWeights.slice(0, 10);
+    const known = new Set(newOnly ? t.artistWeights.map(([id]) => id) : []);
     const scored = albums
+      .filter((a) => !known.has(a.artistId) && fits(a))
       .filter((a) => !rated.has(a.id) && !listened.has(a.id) && !notInterested.includes(a.id))
       .map((a) => ({ album: a, ...recommendationScore(t.vector, a, favArtists, artistsById, stats.get(a.id)!.weighted, rarity), listened: listened.has(a.id) }))
       .filter((r) => r.genre > 0 || r.sim > 0) // без зв'язку з вашим смаком не радимо
@@ -135,15 +141,20 @@ function buildDb(data: Snapshot, notInterested: string[]) {
     lists: data.lists,
     reports: data.reports,
     integrations: data.integrations,
-    liked: data.likedReviews,
+    weekly: data.weekly ? albumsById.get(data.weekly.albumId) : undefined,
+    /** Головний альбом для прихованого видання. */
+    mainOf: (id: string) => mainOf.get(id),
     stats: (id: string) => stats.get(id)!,
     /** Що я поставив на шкалі; на картках показуємо myValue. */
     myScore: (albumId: string) => ratings.find((r) => r.userId === ME_ID && r.albumId === albumId)?.score,
     /** Мій бал альбому разом з оціненими піснями, формула (2.8). */
+    valueOf: (userId: string, albumId: string) => valueBy.get(`${userId}/${albumId}`),
     myValue: (albumId: string) => valueBy.get(`${ME_ID}/${albumId}`),
     trackScore: (trackId: string) => trackScores.get(trackId),
+    /** Мої оцінки пісень альбому. */
+    songScores: (albumId: string) => songScores.get(albumId) ?? [],
     ratingsOf: valuesOf, listensOf, taste, recommendations, compat,
-    reviewsOf: (albumId: string) => reviews.filter((r) => r.albumId === albumId),
+    hasReview: (userId: string, albumId: string) => reviews.some((r) => r.userId === userId && r.albumId === albumId),
     reviewsBy: (userId: string) => reviews.filter((r) => r.userId === userId),
     albumsOf: (artistId: string) => albums.filter((a) => a.artistId === artistId).sort((a, b) => a.year - b.year),
     user: (username: string) => users.find((u) => u.username === username),
@@ -151,7 +162,7 @@ function buildDb(data: Snapshot, notInterested: string[]) {
       const s = q.trim().toLowerCase();
       if (!s) return { albums: [] as Album[], artists: [] as Artist[], users: [] as User[] };
       return {
-        albums: albums.filter((a) => a.title.toLowerCase().includes(s) || artistOf(a).name.toLowerCase().includes(s) || a.tags.some((t) => t.tag.includes(s))),
+        albums: albums.filter((a) => a.title.toLowerCase().includes(s) || a.editions.some((e) => e.title.toLowerCase().includes(s)) || artistOf(a).name.toLowerCase().includes(s) || a.tags.some((t) => t.tag.includes(s))),
         artists: artists.filter((a) => a.name.toLowerCase().includes(s)),
         users: users.filter((u) => u.username.includes(s) || u.displayName.toLowerCase().includes(s)),
       };
@@ -166,8 +177,8 @@ function buildDb(data: Snapshot, notInterested: string[]) {
     feed(userId: string) {
       const follows = userId === ME_ID ? following : [];
       const items = [
-        ...reviews.filter((r) => follows.includes(r.userId)).map((r) => ({ kind: "review" as const, userId: r.userId, albumId: r.albumId, score: r.score, date: r.date, review: r })),
-        ...valued.filter((r) => follows.includes(r.userId)).map((r) => ({ kind: "rating" as const, userId: r.userId, albumId: r.albumId, score: r.score, date: r.date, review: undefined })),
+        ...reviews.filter((r) => follows.includes(r.userId)).map((r) => ({ kind: "review" as const, userId: r.userId, albumId: r.albumId, score: valueBy.get(`${r.userId}/${r.albumId}`) ?? 0, date: r.date })),
+        ...valued.filter((r) => follows.includes(r.userId)).map((r) => ({ kind: "rating" as const, userId: r.userId, albumId: r.albumId, score: r.score, date: r.date })),
       ];
       return items.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8);
     },

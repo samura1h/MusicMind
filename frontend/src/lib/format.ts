@@ -34,6 +34,10 @@ export function duration(ms: number) {
 export const date = (iso: string) =>
   new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "long" }).format(new Date(iso));
 
+/** З роком: для історії, що тягнеться довше за рік. */
+export const fullDate = (iso: string) =>
+  new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "short", year: "numeric" }).format(new Date(iso));
+
 /** Колір оцінки: одна помаранчева шкала від приглушеної до яскравої (не світлофор). */
 export function scoreTone(s: number) {
   const t = Math.min(1, Math.max(0, (s - 0.5) / 4.5));

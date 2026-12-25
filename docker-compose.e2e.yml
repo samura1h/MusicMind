@@ -1,0 +1,40 @@
+# A separate site for browser and load tests: fresh demo data, no keys, nothing of it is kept.
+# docker compose -f docker-compose.e2e.yml up -d --build --wait   ->  http://127.0.0.1:8090
+name: musicmind-e2e
+services:
+  db:
+    image: postgres:16-alpine
+    mem_limit: 512m
+    environment: { POSTGRES_USER: musicmind, POSTGRES_PASSWORD: musicmind, POSTGRES_DB: musicmind }
+    ports: ["127.0.0.1:55433:5432"]
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U musicmind"], interval: 2s, retries: 30 }
+
+  redis:
+    image: redis:7-alpine
+    mem_limit: 128m
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 2s, retries: 30 }
+
+  backend:
+    build: ./backend
+    mem_limit: 768m
+    environment:
+      DATABASE_URL: postgresql+asyncpg://musicmind:musicmind@db:5432/musicmind
+      REDIS_URL: redis://redis:6379/0
+      SPOTIFY_ENABLED: "false"
+      FRONTEND_URL: http://127.0.0.1:8090
+    ports: ["127.0.0.1:8011:8000"]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health')"]
+      interval: 3s
+      retries: 30
+
+  nginx:
+    build: ./frontend
+    mem_limit: 128m
+    ports: ["127.0.0.1:8090:80"]
+    depends_on:
+      backend: { condition: service_healthy }

@@ -38,8 +38,15 @@ export interface Album {
   palette: [string, string, string]; // кольори для обкладинки-заглушки і підсвітки сторінки
   pattern: "rings" | "bands" | "grid" | "bloom" | "split";
   tags: TagWeight[];
-  tracks: Track[];
+  trackCount: number; // самі пісні приходять з деталями альбому
+  editions: Edition[]; // приховані видання цього ж альбому
   lastfmListeners: number;
+}
+
+export interface Edition {
+  id: ID;
+  title: string;
+  year: number;
 }
 
 export interface Song {
@@ -74,16 +81,51 @@ export interface Rating {
   date: string;
 }
 
-export interface Review {
+/** Те, що є в знімку про кожну рецензію; текст приходить з деталями альбому або профілю. */
+export interface ReviewMark {
   id: ID;
   userId: ID;
   albumId: ID;
+  date: string;
+}
+
+export interface Review extends ReviewMark {
   score: number;
   title?: string;
   body: string;
   likes: number;
+  hidden?: boolean;
+  liked: boolean;
+  replies: number;
+}
+
+export interface Reply {
+  id: ID;
+  reviewId: ID;
+  userId: ID;
+  body: string;
   date: string;
   hidden?: boolean;
+}
+
+/** Відповідь GET /albums/{id}/details. */
+export interface AlbumDetails {
+  id: ID;
+  tracks: Track[];
+  reviews: Review[];
+  /** Мої оцінки цього альбому, від найдавнішої. */
+  history: { score: number; date: string }[];
+}
+
+export interface Notification {
+  id: ID;
+  kind: "rating" | "reply" | "release";
+  date: string;
+  read: boolean;
+  actor: { username: string; displayName: string } | null;
+  album: { id: ID; title: string; coverUrl: string | null; artist: string };
+  score: number | null;
+  text: string | null;
 }
 
 export interface MusicList {
@@ -104,6 +146,10 @@ export interface Listen {
 export interface Report {
   id: ID;
   reviewId: ID;
+  replyId: ID | null;
+  albumId: ID;
+  authorId: ID;
+  body: string;
   reporterId: ID;
   reason: string;
   status: "open" | "resolved" | "rejected";
@@ -133,13 +179,13 @@ export interface Snapshot {
   artists: Artist[];
   users: User[];
   ratings: Rating[];
-  reviews: Review[];
+  reviews: ReviewMark[];
   lists: MusicList[];
   listens: Listen[];
   reports: Report[];
   following: ID[];
-  likedReviews: ID[];
+  weekly: { albumId: ID; since: string } | null;
   /** Мої оцінки окремих пісень. */
-  trackRatings: { id: ID; trackId: ID; score: number }[];
+  trackRatings: { id: ID; trackId: ID; albumId: ID; score: number }[];
   integrations: { lastfm: Integration; spotify: Integration };
 }

@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -20,6 +21,13 @@ class Settings(BaseSettings):
     frontend_url: str = "http://127.0.0.1:8080"
     mb_user_agent: str = "MusicMind/1.0 (your-email@example.com)"
     seed_password: str = "musicmind-demo"
+    seed_demo: bool = True  # made-up accounts and ratings in an empty database
+
+    @model_validator(mode="after")
+    def public_site_needs_a_secret(self):
+        if self.frontend_url.startswith("https://") and (len(self.secret_key) < 32 or "change-me" in self.secret_key):
+            raise ValueError("SECRET_KEY must be a random string of at least 32 characters on a public site")
+        return self
 
     @property
     def spotify_ready(self) -> bool:

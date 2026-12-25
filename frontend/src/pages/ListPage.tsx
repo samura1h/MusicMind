@@ -54,7 +54,7 @@ export default function ListPage() {
           <li key={it.albumId}>
             <AlbumRow album={albumsById.get(it.albumId)!} rank={list.ranked ? i + 1 : undefined} right={
               <div className="flex items-center gap-1">
-                <ScoreBadge value={db.stats(it.albumId).shown} size="sm" />
+                {db.stats(it.albumId).count > 0 && <ScoreBadge value={db.stats(it.albumId).shown} size="sm" />}
                 {mine && <>
                   <Button size="sm" variant="ghost" aria-label="Вище" disabled={i === 0} onClick={() => move(i, i - 1)}><ArrowUp size={15} /></Button>
                   <Button size="sm" variant="ghost" aria-label="Нижче" disabled={i === items.length - 1} onClick={() => move(i, i + 1)}><ArrowDown size={15} /></Button>

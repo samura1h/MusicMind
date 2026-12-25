@@ -1,24 +1,23 @@
-import { StrictMode } from "react";
+import { lazy, StrictMode, Suspense, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import "./styles/index.css";
 import { AppShell } from "@/components/AppShell";
-import { ToastProvider } from "@/components/ui";
+import { Skeleton, ToastProvider } from "@/components/ui";
 import Home from "@/pages/Home";
 import AlbumPage from "@/pages/Album";
 import ArtistPage from "@/pages/Artist";
 import SearchPage from "@/pages/Search";
-import ChartsPage from "@/pages/Charts";
-import TastePage from "@/pages/Taste";
-import StatsPage from "@/pages/Stats";
-import DiscoverPage from "@/pages/Discover";
-import ProfilePage from "@/pages/Profile";
 import ListPage from "@/pages/ListPage";
-import SettingsPage from "@/pages/Settings";
-import AdminPage from "@/pages/Admin";
 import AuthPage from "@/pages/Auth";
 import NotFound from "@/pages/NotFound";
 import { Boot } from "@/components/Boot";
+
+// Решта сторінок довантажується, коли їх відкривають: на головній їхній код і графіки не потрібні
+const page = (load: () => Promise<{ default: ComponentType }>) => {
+  const Page = lazy(load);
+  return <Suspense fallback={<Skeleton className="h-72" />}><Page /></Suspense>;
+};
 
 const router = createBrowserRouter([
   { path: "/login", element: <AuthPage mode="login" /> },
@@ -28,16 +27,19 @@ const router = createBrowserRouter([
     children: [
       { path: "/", element: <Home /> },
       { path: "/search", element: <SearchPage /> },
-      { path: "/charts", element: <ChartsPage /> },
+      { path: "/charts", element: page(() => import("@/pages/Charts")) },
       { path: "/album/:id", element: <AlbumPage /> },
       { path: "/artist/:id", element: <ArtistPage /> },
-      { path: "/u/:username", element: <ProfilePage /> },
+      { path: "/u/:username", element: page(() => import("@/pages/Profile")) },
       { path: "/list/:id", element: <ListPage /> },
-      { path: "/me/taste", element: <TastePage /> },
-      { path: "/me/stats", element: <StatsPage /> },
-      { path: "/me/discover", element: <DiscoverPage /> },
-      { path: "/settings", element: <SettingsPage /> },
-      { path: "/admin", element: <AdminPage /> },
+      { path: "/me/taste", element: page(() => import("@/pages/Taste")) },
+      { path: "/me/stats", element: page(() => import("@/pages/Stats")) },
+      { path: "/me/discover", element: page(() => import("@/pages/Discover")) },
+      { path: "/me/year", element: page(() => import("@/pages/Year")) },
+      { path: "/me/notifications", element: page(() => import("@/pages/Notifications")) },
+      { path: "/compare/:username", element: page(() => import("@/pages/Compare")) },
+      { path: "/settings", element: page(() => import("@/pages/Settings")) },
+      { path: "/admin", element: page(() => import("@/pages/Admin")) },
       { path: "*", element: <NotFound /> },
     ],
   },

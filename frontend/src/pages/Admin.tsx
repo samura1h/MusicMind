@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "@/api/client";
 import { albumsById, useDb, usersById } from "@/api/db";
+import type { Report } from "@/api/types";
 import { useApp } from "@/store/app";
 import { PageHeader } from "@/components/AppShell";
 import { Button, EmptyState, useToast } from "@/components/ui";
@@ -26,12 +27,12 @@ export default function AdminPage() {
   const open = db.reports.filter((r) => r.status === "open").length;
   if (!moderator) return <EmptyState title="Цей розділ лише для модераторів" />;
 
-  const decide = async (id: string, status: "resolved" | "rejected", reviewId: string) => {
+  const decide = async ({ id, reviewId, replyId }: Report, status: "resolved" | "rejected") => {
     const ok = await run(async () => {
-      if (status === "resolved") await api(`/admin/reviews/${reviewId}/hide`, "PATCH", { value: true });
+      if (status === "resolved") await api(replyId ? `/admin/replies/${replyId}/hide` : `/admin/reviews/${reviewId}/hide`, "PATCH", { value: true });
       await api(`/admin/reports/${id}`, "PATCH", { status });
     });
-    if (ok) toast(status === "resolved" ? "Рецензію приховано" : "Скаргу відхилено");
+    if (ok) toast(status === "resolved" ? (replyId ? "Відповідь приховано" : "Рецензію приховано") : "Скаргу відхилено");
   };
   const block = async (id: string, value: boolean) => {
     if (await run(() => api(`/admin/users/${id}/block`, "PATCH", { value }))) toast(value ? "Користувача заблоковано" : "Користувача розблоковано");
@@ -56,31 +57,30 @@ export default function AdminPage() {
       </dl>
 
       <section aria-labelledby="reports">
-        <h2 id="reports" className="mb-4 text-xl font-semibold">Скарги на рецензії</h2>
+        <h2 id="reports" className="mb-4 text-xl font-semibold">Скарги на рецензії та відповіді</h2>
         <div className="overflow-x-auto rounded-[var(--radius-lg)] border border-line">
           <table className="w-full min-w-[720px] text-left text-sm">
             <thead className="bg-surface text-ink-2">
-              <tr><th className="px-4 py-3 font-medium">Рецензія</th><th className="px-4 py-3 font-medium">Причина</th><th className="px-4 py-3 font-medium">Дата</th><th className="px-4 py-3 font-medium">Статус</th><th className="px-4 py-3"><span className="sr-only">Дії</span></th></tr>
+              <tr><th className="px-4 py-3 font-medium">Текст</th><th className="px-4 py-3 font-medium">Причина</th><th className="px-4 py-3 font-medium">Дата</th><th className="px-4 py-3 font-medium">Статус</th><th className="px-4 py-3"><span className="sr-only">Дії</span></th></tr>
             </thead>
             <tbody className="divide-y divide-line">
               {db.reports.map((r) => {
-                const review = db.reviews.find((x) => x.id === r.reviewId)!;
-                const album = albumsById.get(review.albumId)!;
+                const album = albumsById.get(r.albumId);
                 return (
                   <tr key={r.id} className="align-top">
                     <td className="px-4 py-3">
-                      <Link to={`/album/${album.id}`} className="font-medium hover:text-accent">{album.title}</Link>
-                      <p className="text-ink-3">від {usersById.get(review.userId)!.displayName}</p>
-                      <p className="mt-1 line-clamp-2 max-w-[40ch] text-ink-2">{review.body}</p>
+                      {album && <Link to={`/album/${album.id}`} className="font-medium hover:text-accent">{album.title}</Link>}
+                      <p className="text-ink-3">{r.replyId ? "відповідь" : "рецензія"} від {usersById.get(r.authorId)?.displayName}</p>
+                      <p className="mt-1 line-clamp-2 max-w-[40ch] text-ink-2">{r.body}</p>
                     </td>
-                    <td className="px-4 py-3 text-ink-2">{r.reason}<p className="text-ink-3">скаржник: {usersById.get(r.reporterId)!.displayName}</p></td>
+                    <td className="px-4 py-3 text-ink-2">{r.reason}<p className="text-ink-3">скаржник: {usersById.get(r.reporterId)?.displayName}</p></td>
                     <td className="px-4 py-3 text-ink-2 whitespace-nowrap">{date(r.date)}</td>
                     <td className="px-4 py-3"><span className={cn("inline-flex h-6 items-center rounded-full border px-2.5 text-xs font-medium", statusClass[r.status])}>{statusLabel[r.status]}</span></td>
                     <td className="px-4 py-3">
                       {r.status === "open" && (
                         <div className="flex justify-end gap-2">
-                          <Button size="sm" variant="danger" onClick={() => decide(r.id, "resolved", r.reviewId)}>Приховати рецензію</Button>
-                          <Button size="sm" variant="ghost" onClick={() => decide(r.id, "rejected", r.reviewId)}>Відхилити</Button>
+                          <Button size="sm" variant="danger" onClick={() => decide(r, "resolved")}>{r.replyId ? "Приховати відповідь" : "Приховати рецензію"}</Button>
+                          <Button size="sm" variant="ghost" onClick={() => decide(r, "rejected")}>Відхилити</Button>
                         </div>
                       )}
                     </td>

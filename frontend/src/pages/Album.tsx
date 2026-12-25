@@ -1,9 +1,12 @@
 import { useState, useEffect } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, Navigate, useParams } from "react-router-dom";
 import { Bookmark, BookmarkCheck, ExternalLink, PenLine } from "lucide-react";
 import { albumsById, artistOf, useDb } from "@/api/db";
+import { useDetails } from "@/api/details";
 import { useApp } from "@/store/app";
 import { AlbumRating, QuickRate, useRate } from "@/components/AlbumRating";
+import { AlbumTools, Editions } from "@/components/Editions";
+import { RatingHistory } from "@/components/RatingHistory";
 import { ArtistPhoto } from "@/components/ArtistPhoto";
 import { Backdrop } from "@/components/Backdrop";
 import { Sleeve } from "@/components/Sleeve";
@@ -12,15 +15,17 @@ import { TrackRatings, TracksToggle } from "@/components/TrackRatings";
 import { Waveform } from "@/components/Waveform";
 import { AlbumCard, ReviewCard } from "@/components/cards";
 import { resolveSpotify } from "@/components/Player";
-import { Button, EmptyState, Label, ScoreBadge, Segmented, Textarea, useToast } from "@/components/ui";
+import { Button, EmptyState, Label, ScoreBadge, Segmented, Skeleton, Textarea, useToast } from "@/components/ui";
 import { cosine, tagsToVector } from "@/lib/model";
 import { count, decimal, year } from "@/lib/format";
 import NotFound from "./NotFound";
 
 export default function AlbumPage() {
   const { id = "" } = useParams();
-  const album = albumsById.get(id);
-  if (!album) return <NotFound />;
+  const db = useDb();
+  const main = db.mainOf(id);
+  if (main) return <Navigate to={`/album/${main}`} replace />; // старе посилання на видання
+  if (!albumsById.has(id)) return <NotFound />;
   return <AlbumView key={id} albumId={id} />;
 }
 
@@ -42,11 +47,12 @@ function AlbumView({ albumId }: { albumId: string }) {
   const [songs, setSongs] = useState(true); // тут шкали пісень відкриті одразу, на головній — за кнопкою
   const [preview, setPreview] = useState<number | null>(null);
   const [writing, setWriting] = useState(false);
-  const myReview = db.reviewsOf(album.id).find((r) => r.userId === db.me.id);
-  const [draft, setDraft] = useState(myReview?.body ?? "");
+  const details = useDetails(album.id);
+  const myReview = details?.reviews.find((r) => r.userId === db.me.id);
+  const [text, setDraft] = useState<string | null>(null); // null — ще не змінювали
+  const draft = text ?? myReview?.body ?? "";
 
-  const reviews = db.reviewsOf(album.id)
-    .slice()
+  const reviews = [...(details?.reviews ?? [])]
     .sort((a, b) => (sort === "popular" ? b.likes - a.likes : b.date.localeCompare(a.date)));
 
   const similar = db.albums
@@ -72,6 +78,7 @@ function AlbumView({ albumId }: { albumId: string }) {
     if (draft.trim().length < 20) return toast("Рецензія має бути хоча б 20 символів");
     if (!(await saveReview(album.id, draft.trim(), myReview?.id))) return;
     setWriting(false);
+    setDraft(null);
     toast(myReview ? "Рецензію оновлено" : "Рецензію опубліковано");
   };
 
@@ -85,7 +92,7 @@ function AlbumView({ albumId }: { albumId: string }) {
         <div className="flex min-w-0 flex-col">
           <p className="text-sm text-ink-2">
             Альбом · <span className="num">{year(album.year)}</span>
-            {album.tracks.length > 0 && <> · {count(album.tracks.length, ["трек", "треки", "треків"])}</>}
+            {album.trackCount > 0 && <> · {count(album.trackCount, ["трек", "треки", "треків"])}</>}
           </p>
           <h1 className="mt-1 break-words text-3xl font-semibold md:text-5xl md:leading-[1.05]">{album.title}</h1>
           <Link to={`/artist/${artist.id}`} className="mt-3 flex w-fit items-center gap-3 text-lg font-medium text-ink-2 hover:text-accent"><span className="w-9 shrink-0"><ArtistPhoto artist={artist} /></span>{artist.name}</Link>
@@ -101,6 +108,7 @@ function AlbumView({ albumId }: { albumId: string }) {
           </ul>
 
           <div className="mt-8"><AlbumRating album={album} onRate={(v) => void rate(v)} onPreview={setPreview} /></div>
+          {details && <RatingHistory albumId={album.id} before={details.history} />}
 
           <div className="mt-5 flex flex-wrap gap-2">
             <Button variant="primary" onClick={() => setWriting((w) => !w)} aria-expanded={writing}>
@@ -130,16 +138,18 @@ function AlbumView({ albumId }: { albumId: string }) {
           <section aria-labelledby="tracks">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
               <h2 id="tracks" className="text-xl font-semibold">Пісні</h2>
-              {db.signedIn && album.tracks.length > 0 && <TracksToggle open={songs} onToggle={() => setSongs(!songs)} />}
+              {db.signedIn && album.trackCount > 0 && <TracksToggle open={songs} onToggle={() => setSongs(!songs)} />}
             </div>
             <TrackRatings key={album.id} album={album} rating={songs && db.signedIn} onUseAverage={(v) => void rate(v)} />
           </section>
 
           <div className="mb-4 mt-12 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-xl font-semibold">Рецензії <span className="num font-normal text-ink-3">{reviews.length}</span></h2>
+            <h2 className="text-xl font-semibold">Рецензії {details && <span className="num font-normal text-ink-3">{reviews.length}</span>}</h2>
             {reviews.length > 1 && <Segmented label="Сортування рецензій" value={sort} onChange={setSort} options={[{ value: "popular", label: "Популярні" }, { value: "new", label: "Нові" }]} />}
           </div>
-          {reviews.length ? (
+          {details === undefined ? <Skeleton className="h-32" /> : details === null ? (
+            <p className="text-warning" role="alert">Не вдалося завантажити рецензії. Оновіть сторінку.</p>
+          ) : reviews.length ? (
             <div className="space-y-4">{reviews.map((r) => <ReviewCard key={r.id} review={r} />)}</div>
           ) : (
             <EmptyState icon={<PenLine size={22} />} title="Рецензій ще немає" action={<Button size="sm" onClick={() => setWriting(true)}>Написати першу</Button>}>
@@ -159,6 +169,9 @@ function AlbumView({ albumId }: { albumId: string }) {
             </div>
             <Waveform distribution={stats.distribution} mine={mine} />
           </section>
+
+          <Editions album={album} />
+          {db.me.role !== "user" && <AlbumTools album={album} />}
 
           <section aria-label="Слухати альбом">
             {album.spotifyId && (

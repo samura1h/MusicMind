@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Bookmark, BookmarkCheck, Compass, X } from "lucide-react";
-import { useDb } from "@/api/db";
+import { allTags, useDb } from "@/api/db";
 import { useApp } from "@/store/app";
 import { Backdrop } from "@/components/Backdrop";
 import { Cover } from "@/components/Cover";
-import { Button, EmptyState, ScoreBadge, useToast } from "@/components/ui";
+import { Button, EmptyState, ScoreBadge, Select, useToast } from "@/components/ui";
 import { Playable } from "@/components/Player";
 import { artistOf } from "@/api/db";
 import { percent, year } from "@/lib/format";
@@ -18,14 +18,35 @@ export function Recommendations() {
   const { toggleWant, dismiss, restoreDismissed } = useApp();
   const want = useApp((s) => s.wantToListen);
   const toast = useToast();
-  const recs = db.recommendations(db.me.id);
+  const [genre, setGenre] = useState("");
+  const [decade, setDecade] = useState("");
+  const [newOnly, setNewOnly] = useState(false);
+  const filtered = Boolean(genre || decade || newOnly);
+  const recs = db.recommendations(db.me.id, (a) => (!genre || a.tags.some((t) => t.tag === genre && t.weight >= 50))
+    && (!decade || Math.floor(a.year / 10) * 10 === Number(decade)), newOnly);
+  const all = filtered ? db.recommendations(db.me.id) : recs;
+  const decades = [...new Set(db.albums.filter((a) => a.year).map((a) => Math.floor(a.year / 10) * 10))].sort();
+  const reset = () => { setGenre(""); setDecade(""); setNewOnly(false); };
   const [shown, setShown] = useState(PAGE);
 
   return (
     <section aria-labelledby="recs" className="mt-12">
       <h2 id="recs" className="text-xl font-semibold">Радить MusicMind</h2>
       <p className="mb-5 mt-1 max-w-[62ch] text-sm text-ink-2">Альбоми, яких ви ще не слухали й не оцінювали: за вашими жанрами та артистами, схожими на тих, кого ви слухаєте.</p>
-      {recs.length === 0 ? (
+      {all.length > 0 && (
+        <div className="mb-5 flex flex-wrap items-center gap-2">
+          <Select id="rec-genre" label="Жанр порад" value={genre} onChange={setGenre} options={[{ value: "", label: "Усі жанри" }, ...allTags(db.albums).map((t) => ({ value: t, label: t }))]} />
+          <Select id="rec-decade" label="Десятиліття порад" value={decade} onChange={setDecade} options={[{ value: "", label: "Усі роки" }, ...decades.map((d) => ({ value: String(d), label: `${d}-ті` }))]} />
+          <label className="inline-flex h-9 cursor-pointer items-center gap-2 px-1 text-sm text-ink-2 hover:text-ink">
+            <input type="checkbox" checked={newOnly} onChange={(e) => setNewOnly(e.target.checked)} className="h-4 w-4 accent-accent" /> Лише нові для мене артисти
+          </label>
+        </div>
+      )}
+      {filtered && recs.length === 0 ? (
+        <EmptyState icon={<Compass size={22} />} title="За цими фільтрами порад немає" action={<Button size="sm" onClick={reset}>Скинути фільтри</Button>}>
+          Виберіть інший жанр чи десятиліття або додайте нові альбоми через пошук.
+        </EmptyState>
+      ) : recs.length === 0 ? (
         <EmptyState icon={<Compass size={22} />} title="Поки нема що порадити" action={<Button size="sm" onClick={restoreDismissed}>Повернути приховані</Button>}>
           Оцініть кілька альбомів або підключіть Spotify: поради з'являться за кілька хвилин після імпорту. Додайте нові альбоми через пошук.
         </EmptyState>
@@ -43,7 +64,7 @@ export function Recommendations() {
                       <Link to={`/album/${r.album.id}`} className="block truncate text-[17px] font-semibold hover:text-accent">{r.album.title}</Link>
                       <Link to={`/artist/${r.album.artistId}`} className="block truncate text-ink-2 hover:text-ink">{artistOf(r.album).name} · <span className="num">{year(r.album.year)}</span>{r.album.tags[0] && ` · ${r.album.tags[0].tag}`}</Link>
                     </div>
-                    <ScoreBadge value={db.stats(r.album.id).shown} size="sm" />
+                    {db.stats(r.album.id).count > 0 && <ScoreBadge value={db.stats(r.album.id).shown} size="sm" />}
                   </div>
                   <p className="mt-2 text-sm text-ink-2">{r.why[0].toUpperCase() + r.why.slice(1)}</p>
                   <p className="num mt-1 text-xs text-ink-3">Збіг з профілем {percent(r.genre)}</p>

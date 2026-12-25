@@ -11,7 +11,7 @@ export function useRate(albumId: string) {
   const setScore = useApp((s) => s.setScore);
   const toast = useToast();
   return async (value: number | null) => {
-    const reviewed = db.reviewsOf(albumId).some((r) => r.userId === db.me.id);
+    const reviewed = db.hasReview(db.me.id, albumId);
     if (value === null && reviewed && !window.confirm("Разом з оцінкою зникне ваша рецензія. Прибрати?")) return false;
     if (!(await setScore(albumId, value))) return false;
     toast(value ? `Оцінку ${fmt(value)} збережено` : "Оцінку прибрано");
@@ -26,7 +26,7 @@ export function AlbumRating({ album, onRate, onPreview }: {
   const db = useDb();
   const mine = db.myScore(album.id);
   const total = db.myValue(album.id);
-  const songs = album.tracks.map((t) => db.trackScore(t.id)).filter((s): s is number => s !== undefined);
+  const songs = db.songScores(album.id);
   const all = db.ratingsOf(db.me.id);
   const place = total === undefined ? 0 : 1 + all.filter((r) => r.score > total + 0.001).length;
 
@@ -38,7 +38,7 @@ export function AlbumRating({ album, onRate, onPreview }: {
           "Натисніть на поділку: чим вища, тим більше сподобалось."
         ) : (
           <>
-            {songs.length > 0 && <>Альбом {fmt(mine)} + пісні {fmt(songs.reduce((a, b) => a + b, 0) / songs.length)} ({songs.length} з {album.tracks.length}). </>}
+            {songs.length > 0 && <>Альбом {fmt(mine)} + пісні {fmt(songs.reduce((a, b) => a + b, 0) / songs.length)} ({songs.length} з {album.trackCount}). </>}
             {all.length > 1 && <>{place} місце з {all.length} серед ваших альбомів.</>}
           </>
         )}

@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, Download, Pencil, Plus, X } from "lucide-react";
 import { api } from "@/api/client";
 import { albumsById, artistOf, useDb } from "@/api/db";
 import type { Album, Song, User } from "@/api/types";
-import { CARD_HEIGHT, CARD_WIDTH, drawTopCard, type CardData } from "@/lib/topCard";
+import { CARD_HEIGHT, CARD_WIDTH, drawTopCard, saveCanvas, type CardData } from "@/lib/topCard";
 import { useApp } from "@/store/app";
 import { Button, Input, useToast } from "./ui";
 import { score as fmt } from "@/lib/format";
@@ -64,12 +64,9 @@ function Card({ user, albums, songs }: { user: User; albums: Album[]; songs: Son
     return () => { active = false; };
   }, [source, toast]);
 
-  const save = () => canvas.current!.toBlob((blob) => {
-    if (!blob) return toast("Не вдалося зберегти фото");
-    const url = URL.createObjectURL(blob);
-    Object.assign(document.createElement("a"), { href: url, download: `musicmind-top5-${user.username}.png` }).click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }, "image/png");
+  const save = async () => {
+    if (!(await saveCanvas(canvas.current!, `musicmind-top5-${user.username}.png`))) toast("Не вдалося зберегти фото");
+  };
 
   const ready = drawn === source;
   const label = [
@@ -81,7 +78,7 @@ function Card({ user, albums, songs }: { user: User; albums: Album[]; songs: Son
     <div className="w-full max-w-[400px]">
       <canvas ref={canvas} width={CARD_WIDTH} height={CARD_HEIGHT} role="img" aria-label={`Топ 5, ${user.displayName}. ${label}`} aria-busy={!ready}
         className={`block h-auto w-full rounded-[var(--radius-lg)] bg-surface transition-opacity duration-200 ${ready ? "" : "opacity-40"}`} />
-      <Button variant="primary" className="mt-4 w-full" disabled={!ready} onClick={save}><Download size={17} aria-hidden="true" /> {ready ? "Зберегти фото" : "Малюємо картку…"}</Button>
+      <Button variant="primary" className="mt-4 w-full" disabled={!ready} onClick={() => void save()}><Download size={17} aria-hidden="true" /> {ready ? "Зберегти фото" : "Малюємо картку…"}</Button>
     </div>
     {/* На телефоні досить самої картки */}
     <div className="hidden space-y-8 lg:block">

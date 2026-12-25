@@ -4,7 +4,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { api, ApiError, refreshSession, setToken } from "@/api/client";
-import type { Snapshot } from "@/api/types";
+import type { AlbumDetails, Snapshot } from "@/api/types";
 
 /** Особисті позначки одного акаунта. */
 type Marks = Pick<AppState, "wantToListen" | "notInterested" | "skipped" | "round">;
@@ -18,6 +18,9 @@ interface AppState {
   marks: Record<string, Marks>;
   data: Snapshot | null;
   loadError: string;
+  /** Пісні, рецензії й історія оцінки відкритих альбомів; null — не вдалося завантажити. */
+  details: Record<string, AlbumDetails | null>;
+  unread: number;
   wantToListen: string[];
   notInterested: string[];
   /** Альбоми, пропущені в блоці «оцініть» на головній. */
@@ -29,6 +32,10 @@ interface AppState {
 
   load: () => Promise<void>;
   reload: () => Promise<void>;
+  loadDetails: (albumId: string) => Promise<void>;
+  /** Альбом на екрані: деталі завантажуються й оновлюються, доки його не закриють. */
+  watchDetails: (albumId: string) => () => void;
+  checkNotifications: () => Promise<void>;
   authenticate: (mode: "login" | "register", body: Record<string, unknown>) => Promise<void>;
   signOut: () => Promise<void>;
   setScore: (albumId: string, score: number | null) => Promise<boolean>;
@@ -53,6 +60,17 @@ const toggle = (list: string[], id: string) =>
 
 const NO_MARKS: Marks = { wantToListen: [], notInterested: [], skipped: [], round: [] };
 
+const onScreen = new Map<string, number>();
+let requests = 0;
+const latest = new Map<string, number>(); // повільна стара відповідь не має перекрити нову
+
+/** Позначки, поставлені виданню до об'єднання, переходять до головного альбому. */
+function toMain(s: Marks, data: Snapshot): Marks {
+  const main = new Map(data.albums.flatMap((a) => a.editions.map((e) => [e.id, a.id] as const)));
+  const move = (ids: string[]) => (ids.some((id) => main.has(id)) ? [...new Set(ids.map((id) => main.get(id) ?? id))] : ids);
+  return { wantToListen: move(s.wantToListen), notInterested: move(s.notInterested), skipped: move(s.skipped), round: move(s.round) };
+}
+
 /** Кожен акаунт у цьому браузері має власні позначки. */
 function switchOwner(s: AppState, id: string): Partial<AppState> {
   if (s.owner === id) return {};
@@ -68,6 +86,8 @@ export const useApp = create<AppState>()(
       owner: null,
       marks: {},
       loadError: "",
+      details: {},
+      unread: 0,
       problem: "",
       wantToListen: [],
       notInterested: [],
@@ -80,20 +100,46 @@ export const useApp = create<AppState>()(
       },
       reload: async () => {
         try {
-          const data = await api<Snapshot>("/snapshot");
-          set((s) => ({ data, loadError: "", ...switchOwner(s, data.me?.id ?? "") }));
+          const [data] = await Promise.all([api<Snapshot>("/snapshot"), ...[...onScreen.keys()].map(get().loadDetails)]);
+          set((s) => {
+            const owner = switchOwner(s, data.me?.id ?? "");
+            return { data, loadError: "", ...owner, ...toMain({ ...s, ...owner }, data) };
+          });
         } catch (e) {
           set({ loadError: e instanceof ApiError ? e.message : "Не вдалося з'єднатися з сервером." });
         }
       },
+      loadDetails: async (albumId) => {
+        const request = ++requests;
+        latest.set(albumId, request);
+        const details = await api<AlbumDetails>(`/albums/${albumId}/details`).catch(() => get().details[albumId] ?? null);
+        if (latest.get(albumId) === request) set((s) => ({ details: { ...s.details, [albumId]: details } }));
+      },
+      watchDetails: (albumId) => {
+        const n = onScreen.get(albumId) ?? 0;
+        onScreen.set(albumId, n + 1);
+        if (n === 0) void get().loadDetails(albumId);
+        return () => {
+          const left = onScreen.get(albumId)! - 1;
+          if (left) onScreen.set(albumId, left);
+          else onScreen.delete(albumId);
+        };
+      },
+      checkNotifications: async () => {
+        if (!get().data?.me) { set({ unread: 0 }); return; }
+        const answer = await api<{ unread: number }>("/notifications").catch(() => null);
+        if (answer) set({ unread: answer.unread });
+      },
       authenticate: async (mode, body) => {
         const session = await api<{ access_token: string }>(`/auth/${mode}`, "POST", body);
         setToken(session.access_token);
+        set({ details: {} });
         await get().reload();
       },
       signOut: async () => {
         await api("/auth/logout", "POST");
         setToken(null);
+        set({ details: {}, unread: 0 });
         await get().reload();
       },
       // Усі зміни: запит -> оновити знімок. Гостя відправляємо на сторінку входу.

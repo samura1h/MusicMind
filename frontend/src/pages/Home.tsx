@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { FriendsActivity } from "@/components/FriendsActivity";
 import { albumsById, artistOf, useDb, usersById } from "@/api/db";
 import { AlbumCard } from "@/components/cards";
+import { WeeklyAlbum } from "@/components/WeeklyAlbum";
 import { RateRound } from "@/components/RateRound";
 import { Backdrop } from "@/components/Backdrop";
 import { useMyCovers } from "@/components/CoverFan";
@@ -38,6 +39,7 @@ export default function Home() {
       <div className="mt-8 grid grid-cols-1 gap-10 lg:grid-cols-[1fr_340px]">
         <div className="min-w-0">
           <RateRound />
+          <WeeklyAlbum />
 
           <Section title="Радить MusicMind" action={<TextLink to="/me/taste">Усі рекомендації</TextLink>} className="mt-12">
             <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3">

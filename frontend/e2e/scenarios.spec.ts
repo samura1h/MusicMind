@@ -180,6 +180,7 @@ test("статистика: час, графіки, списки й порожн
       period, date: query.get("day") ?? today, since: sent.length ? "2020-01-01" : new Date(Date.now() - 5 * 24 * hour).toISOString().slice(0, 10), totalMs: query.get("day") ? 1.25 * hour : full ? 26.5 * hour : 0, plays: full ? 412 : 0, estimated: full ? 9 : 0,
       tracks: 190, artists: 57, albums: 71, activeDays: 21, avgMsPerDay: hour,
       timeline: { unit: "day", points: Array.from({ length: 30 }, (_, i) => ({ date: new Date(Date.UTC(2026, 10, 25 + i)).toISOString().slice(0, 10), plays: i, ms: (i % 7) * 0.4 * hour })) },
+      gaps: period === "month" ? [{ from: "2026-12-20", to: "2026-12-22" }] : [],
       hours: Array.from({ length: 24 }, (_, i) => (i > 7 ? i * hour / 10 : 0)), weekdays: [1, 2, 3, 2, 5, 6, 4].map((x) => x * hour),
       topTracks: [{ ...top, title: "Black", artist: "Pearl Jam", artistId: "a", albumId: null }],
       topArtists: [{ ...top, id: "a", name: "Pearl Jam" }], topAlbums: [{ ...top, id: "x", title: "Ten", artist: "Pearl Jam" }],
@@ -189,7 +190,12 @@ test("статистика: час, графіки, списки й порожн
         playedAt: new Date(new Date().setHours(12, 0, 0, 0) - Number(hours) * hour).toISOString() })),
     } });
   });
+  await page.route("**/api/v1/analytics/me/streak?*", (r) => r.fulfill({ json: { current: 3, longest: 12, today: false,
+    days: Array.from({ length: 365 }, (_, i) => ({ date: new Date(Date.UTC(2025, 11, 26 + i)).toISOString().slice(0, 10), plays: i % 3 ? i % 20 : 0 })) } }));
   await page.goto("/me/stats");
+  await expect(page.getByRole("heading", { name: "3 дні поспіль з музикою" })).toBeVisible();
+  await expect(page.getByText("Найдовша серія: 12 днів")).toBeVisible();
+  await expect(page.getByRole("img", { name: /^Календар року/ })).toBeVisible();
   // Спершу один день: з часом, без графіка за днями
   await expect(page.getByText(/^Сьогодні, /)).toBeVisible();
   await expect(page.getByText("26 год 30 хв", { exact: true })).toBeVisible();
@@ -203,6 +209,7 @@ test("статистика: час, графіки, списки й порожн
   await page.getByRole("tab", { name: "30 днів" }).click();
   await expect(page.getByText("412", { exact: true })).toBeVisible();
   await expect(page.getByText(/^1\s590 хв$/)).toHaveCount(0); // загального часу не показуємо: історія неповна
+  await expect(page.getByRole("heading", { name: "За 20 грудня – 22 грудня дані можуть бути неповні" })).toBeVisible();
   // Історія коротша за період: про це сказано, а давнішу можна додати з файлів
   const partial = page.getByRole("region", { name: /Це не весь період/ });
   await expect(partial).toBeVisible();
@@ -275,11 +282,15 @@ test("10 альбомів з піснями, а потім екран «Це в�
     data.users.push(data.me);
     heard = data.albums.slice(0, 12).map((a: { id: string }) => a.id);
     data.listens = heard.map((albumId, i) => ({ userId: "me", albumId, plays: 50 - i }));
-    for (const a of data.albums) a.tracks = [1, 2].map((n) => ({ id: `${a.id}-${n}`, position: n, title: `Пісня ${n}` }));
+    for (const a of data.albums) a.trackCount = 2;
     const mine = [...scores].map(([id, score]) => ({ id: `r-${id}`, target: id, score }));
     data.ratings = mine.filter((r) => heard.includes(r.target)).map((r) => ({ id: r.id, userId: "me", albumId: r.target, score: r.score, value: 4.25, date: "2026-12-24" }));
-    data.trackRatings = mine.filter((r) => !heard.includes(r.target)).map((r) => ({ id: r.id, trackId: r.target, score: r.score }));
+    data.trackRatings = mine.filter((r) => !heard.includes(r.target)).map((r) => ({ id: r.id, trackId: r.target, albumId: r.target.slice(0, -2), score: r.score }));
     await route.fulfill({ response, json: data });
+  });
+  await page.route("**/api/v1/albums/*/details", (route) => {
+    const id = route.request().url().split("/").at(-2);
+    return route.fulfill({ json: { id, reviews: [], history: [], tracks: [1, 2].map((n) => ({ id: `${id}-${n}`, position: n, title: `Пісня ${n}` })) } });
   });
   await page.route("**/api/v1/ratings", (route) => {
     const body = route.request().postDataJSON();

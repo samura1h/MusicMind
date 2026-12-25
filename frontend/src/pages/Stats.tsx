@@ -10,6 +10,7 @@ import { BarList, Columns } from "@/components/charts";
 import { ArtistPhoto } from "@/components/ArtistPhoto";
 import { Backdrop } from "@/components/Backdrop";
 import { Cover } from "@/components/Cover";
+import { Streak } from "@/components/Streak";
 import { HistoryUpload } from "@/components/HistoryUpload";
 import { Button, EmptyState, Segmented, Skeleton } from "@/components/ui";
 import { count, date, duration, num, percent } from "@/lib/format";
@@ -25,6 +26,7 @@ interface Listening {
   topArtists: (Top & { id: string; name: string })[];
   topAlbums: (Top & { id: string; title: string; artist: string })[];
   genres: { tag: string; ms: number }[];
+  gaps?: { from: string; to: string }[]; // коли Spotify міг віддати не все
   recent: { title: string; artist: string; artistId: string; albumId: string | null; playedAt: string }[];
 }
 
@@ -167,6 +169,12 @@ function Report({ s, onUpload }: { s: Listening; onUpload: () => void }) {
           <HistoryUpload onDone={onUpload} />
         </section>
       )}
+      {s.gaps && s.gaps.length > 0 && (
+        <section aria-labelledby="gaps" className="rounded-[var(--radius-lg)] border border-line bg-surface p-5">
+          <h2 id="gaps" className="font-semibold">За {s.gaps.map((g) => (g.from === g.to ? date(g.from) : `${date(g.from)} – ${date(g.to)}`)).join(", ")} дані можуть бути неповні</h2>
+          <p className="mt-1 max-w-[68ch] text-sm text-ink-2">Сайт тоді не працював, а Spotify віддає лише останні 50 треків. Пропущене можна додати з файлів історії Spotify в налаштуваннях.</p>
+        </section>
+      )}
       <div className={cn("grid grid-cols-1 gap-6", best && "lg:grid-cols-[1.3fr_1fr]")}>
       {best && <Favourite album={albumsById.get(best.id)!} top={best} oneDay={oneDay} />}
       <dl className={cn("grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-lg)] border border-line bg-line", !best && "lg:grid-cols-4")}>
@@ -275,6 +283,7 @@ export default function StatsPage() {
       <PageHeader title="Статистика" actions={<Segmented<Period> label="Період" value={period} onChange={setPeriod} options={[...periods]} />}>
         Скільки, що і коли ви слухаєте.
       </PageHeader>
+      <Streak />
       {period === "day" && <DayPicker value={shownDay} since={data?.since} onChange={setChosen} />}
       {error && stale ? (
         <p className="text-warning" role="alert">{error}</p>

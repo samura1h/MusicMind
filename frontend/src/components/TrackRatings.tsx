@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, ListMusic } from "lucide-react";
 import { api } from "@/api/client";
+import { useDetails } from "@/api/details";
 import { useDb } from "@/api/db";
 import type { Album } from "@/api/types";
 import { useApp } from "@/store/app";
@@ -33,7 +34,9 @@ export function TrackRatings({ album, rating, onUseAverage }: { album: Album; ra
     const given = useApp.getState().data?.ratings.find((r) => r.userId === db.me.id && r.albumId === album.id)?.score;
     if (given) toast(`Оцінено більшість пісень, тож альбом отримав ${fmt(given)}`);
   };
-  const missing = album.tracks.length === 0;
+  const details = useDetails(album.id);
+  const tracks = details?.tracks ?? [];
+  const missing = details?.tracks.length === 0;
 
   useEffect(() => {
     if (!missing || !db.signedIn) return;
@@ -45,8 +48,9 @@ export function TrackRatings({ album, rating, onUseAverage }: { album: Album; ra
     return () => { active = false; };
   }, [album.id, missing, db.signedIn, reload]);
 
-  if (missing) {
-    if (db.signedIn && state === "loading") {
+  if (details === null) return <EmptyState icon={<ListMusic size={20} />} title="Не вдалося завантажити пісні">Перевірте з'єднання й відкрийте сторінку ще раз.</EmptyState>;
+  if (!details || missing) {
+    if (!details || (db.signedIn && state === "loading")) {
       return <div className="space-y-2" role="status" aria-label="Завантажуємо пісні">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-9" />)}</div>;
     }
     return (
@@ -56,7 +60,7 @@ export function TrackRatings({ album, rating, onUseAverage }: { album: Album; ra
     );
   }
 
-  const scores = album.tracks.map((t) => db.trackScore(t.id)).filter((s): s is number => s !== undefined);
+  const scores = db.songScores(album.id);
   const average = scores.reduce((a, b) => a + b, 0) / (scores.length || 1);
   const rounded = Math.round(average * 2) / 2;
   const value = db.myValue(album.id);
@@ -65,14 +69,14 @@ export function TrackRatings({ album, rating, onUseAverage }: { album: Album; ra
     <div>
       {/* Альбом як звукова хвиля: стовпчик кожної пісні виростає, коли її оцінено */}
       {scores.length > 0 && <div aria-hidden="true" className="mb-4 flex h-16 items-center justify-between gap-[3px] rounded-[var(--radius-md)] bg-surface px-4">
-        {album.tracks.map((t) => {
+        {tracks.map((t) => {
           const value = db.trackScore(t.id);
           return <span key={t.id} title={t.title} className="max-w-2 flex-1 rounded-full transition-[height,background-color] duration-300 [transition-timing-function:var(--ease-out)]"
             style={{ height: value ? `${14 + value * 13}%` : 4, background: value ? scoreTone(value).bg : "var(--color-line-strong)" }} />;
         })}
       </div>}
       <ol className="divide-y divide-line">
-        {album.tracks.map((t) => {
+        {tracks.map((t) => {
           const value = db.trackScore(t.id);
           return (
             <li key={t.id} className="flex min-h-11 flex-wrap items-center gap-x-3 px-2 py-1.5 transition-colors duration-150 hover:bg-surface">
@@ -87,7 +91,7 @@ export function TrackRatings({ album, rating, onUseAverage }: { album: Album; ra
       </ol>
       {scores.length > 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-ink-2">
-          <p className="num">Оцінено {count(scores.length, ["пісню", "пісні", "пісень"])} з {album.tracks.length}, середня {fmt(average)}</p>
+          <p className="num">Оцінено {count(scores.length, ["пісню", "пісні", "пісень"])} з {tracks.length}, середня {fmt(average)}</p>
           {value === undefined && <p>Оцініть альбом загалом, щоб пісні вплинули на його бал. Або оцініть 80% пісень, і бал з'явиться сам.</p>}
           {rating && onUseAverage && <Button size="sm" onClick={() => onUseAverage(rounded)}>Поставити альбому {fmt(rounded)}</Button>}
         </div>
