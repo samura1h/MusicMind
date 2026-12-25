@@ -3,7 +3,8 @@ from sqlalchemy import delete, select
 
 from app.core.deps import DB, OptionalUser, Writer
 from app.core.errors import AppError, forbidden, not_found
-from app.models import Album, ListItem, MusicList
+from app.models import ListItem, MusicList
+from app.repositories import catalog as catalog_repo
 from app.schemas import ListIn, ListItemIn
 from app.services import serialize
 
@@ -53,12 +54,13 @@ async def update_list(list_id: str, data: ListIn, user: Writer, db: DB):
 async def set_items(list_id: str, items: list[ListItemIn], user: Writer, db: DB):
     """Replaces all items; their order in the body is the order in the list."""
     entry = await _owned(db, list_id, user.id)
-    ids = [i.album_id for i in items]
-    found = set(await db.scalars(select(Album.id).where(Album.id.in_(ids))))
-    if len(ids) != len(set(ids)) or len(ids) > 500 or set(ids) - found:
+    found = await catalog_repo.main_ids(db, [i.album_id for i in items])
+    ids = [found.get(i.album_id) for i in items]
+    if len(ids) != len(set(ids)) or len(ids) > 500 or None in ids:
         raise AppError(422, "bad_items", "Альбоми в списку мають існувати й не повторюватися")
     await db.execute(delete(ListItem).where(ListItem.list_id == list_id))
-    db.add_all(ListItem(list_id=list_id, album_id=i.album_id, position=n, note=i.note) for n, i in enumerate(items))
+    db.add_all(ListItem(list_id=list_id, album_id=album_id, position=n, note=i.note)
+               for n, (album_id, i) in enumerate(zip(ids, items, strict=True)))
     await db.commit()
     return await _payload(db, entry)
 

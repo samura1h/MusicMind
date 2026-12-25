@@ -12,7 +12,7 @@ from app.core.errors import AppError, not_found
 from app.integrations import apple, spotify
 from app.models import Album, AlbumArtist, ExternalAccount
 from app.repositories import catalog as repo
-from app.services import discovery, external, imports, tracklist
+from app.services import discovery, editions, external, imports, serialize, tracklist
 
 router = APIRouter(tags=["external"])
 COUNTRY = r"^[a-z]{2}$"
@@ -115,6 +115,7 @@ async def resolve_spotify(album_id: str, me: CurrentUser, db: DB):
     album = await db.get(Album, album_id)
     if album is None:
         raise not_found("Альбом не знайдено")
+    album = await editions.root(db, album)
     performers = (await repo.artists_of(db, [album.id])).get(album.id)
     if not album.spotify_id and performers:
         title = tracklist.clean_title(album.title)
@@ -130,8 +131,7 @@ async def load_tracks(album_id: str, me: CurrentUser, db: DB):
     album = await db.get(Album, album_id)
     if album is None:
         raise not_found("Альбом не знайдено")
-    return [{"id": t.id, "position": n, "title": t.title}
-            for n, t in enumerate(await tracklist.ensure(db, album, me.id), start=1)]
+    return serialize.track_list(await tracklist.ensure(db, await editions.root(db, album), me.id))
 
 
 def _cards(albums: list[dict]) -> list[dict]:

@@ -70,8 +70,8 @@ async def test_track_rating_is_private_and_separate_from_the_album(client, album
     body = {"target_type": "track", "target_id": track.id, "score": 4.5}
     rating = (await client.put(f"{API}/ratings", json=body, headers=me["headers"])).json()
     mine = (await client.get(f"{API}/snapshot", headers=me["headers"])).json()
-    assert mine["trackRatings"] == [{"id": rating["id"], "trackId": track.id, "score": 4.5}]
-    assert mine["ratings"] == [] and mine["albums"][0]["tracks"][0]["id"] == track.id
+    assert mine["trackRatings"] == [{"id": rating["id"], "trackId": track.id, "albumId": album, "score": 4.5}]
+    assert mine["ratings"] == [] and mine["albums"][0]["trackCount"] == 2
     assert (await client.get(f"{API}/snapshot", headers=other["headers"])).json()["trackRatings"] == []
     await client.delete(f"{API}/ratings/{rating['id']}", headers=me["headers"])
     assert (await client.get(f"{API}/snapshot", headers=me["headers"])).json()["trackRatings"] == []

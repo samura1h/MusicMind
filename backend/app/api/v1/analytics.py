@@ -28,6 +28,16 @@ async def my_listening(me: CurrentUser, db: DB, period: Literal["day", "week", "
     return await listening.stats(db, me.id, period, tz, day=day)
 
 
+@router.get("/analytics/me/streak")
+async def my_streak(me: CurrentUser, db: DB, tz: str = Query("Europe/Kyiv", max_length=64)):
+    return await listening.streak(db, me.id, tz)
+
+
+@router.get("/analytics/me/year")
+async def my_year(me: CurrentUser, db: DB, year: int | None = Query(None, ge=1900, le=2100)):
+    return await analytics.year_summary(db, me.id, year or datetime.now(UTC).year)
+
+
 @router.get("/analytics/compatibility/{username}")
 async def compatibility(username: str, me: CurrentUser, db: DB):
     other = await db.scalar(select(User).where(User.username == username))

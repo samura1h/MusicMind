@@ -2,13 +2,19 @@ from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Listen, Rating, Track
+from app.models import Album, Listen, Rating, Track
 from app.services import math_model as mm
+
+
+def shown_ratings(*columns):
+    """Album ratings that count. The older of two ratings of one album stays with its hidden edition."""
+    return (select(*columns).join(Album, Album.id == Rating.target_id)
+            .where(Rating.target_type == "album", Album.main_album_id.is_(None)))
 
 
 async def score_values(db: AsyncSession, user_id: str | None = None) -> dict[tuple[str, str], float]:
     """(user, album) -> the album score corrected by the user's song ratings, formula (2.8)."""
-    albums = select(Rating.user_id, Rating.target_id, Rating.score).where(Rating.target_type == "album")
+    albums = shown_ratings(Rating.user_id, Rating.target_id, Rating.score)
     songs = (select(Rating.user_id, Track.album_id, func.count(), func.avg(Rating.score))
              .join(Track, Track.id == Rating.target_id).where(Rating.target_type == "track")
              .group_by(Rating.user_id, Track.album_id))
@@ -30,8 +36,7 @@ async def album_scores(db: AsyncSession, user_id: str) -> dict[str, float]:
 
 
 async def own_scores(db: AsyncSession, user_id: str) -> dict[str, float]:
-    rows = await db.execute(select(Rating.target_id, Rating.score)
-                            .where(Rating.user_id == user_id, Rating.target_type == "album"))
+    rows = await db.execute(shown_ratings(Rating.target_id, Rating.score).where(Rating.user_id == user_id))
     return dict(rows.all())
 
 

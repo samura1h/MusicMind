@@ -176,6 +176,7 @@ async def test_recommendations_follow_what_the_user_listens_to(client, album, jo
     respx.get(f"{MB}/artist").respond(json={"artists": [{"score": 100, "tags": [{"name": "shoegaze", "count": 5}]}]})
     deezer = "https://api.deezer.com"
     respx.get(f"{deezer}/search/artist").respond(json={"data": [{"id": 1, "name": "Slowdive"}]})
+    respx.get(f"{deezer}/artist/1/albums").respond(json={"data": [{"title": "Souvlaki"}]})
     respx.get(f"{deezer}/artist/1/related").respond(
         json={"data": [{"id": 1, "name": "SlowdivE*"}, {"id": 2, "name": "Ride"}]})
     respx.get(f"{deezer}/artist/2/albums").respond(json={"data": [

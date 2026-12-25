@@ -12,12 +12,13 @@ from app.core.db import Session
 from app.core.errors import AppError
 from app.core.security import decrypt, encrypt
 from app.integrations import lastfm, spotify
-from app.models import Artist, ExternalAccount, ImportJob, Listen, User, new_id
+from app.models import Artist, ExternalAccount, ImportJob, Listen, ListenGap, User, new_id
 from app.repositories import catalog as repo
 from app.services import analytics, catalog, external
 from app.workers import queue
 
 log = logging.getLogger("imports")
+RECENT_LIMIT = 50  # Spotify never returns more
 MAX_PAGES = 25  # 5000 scrobbles
 MAX_NEW_ALBUMS = 40  # each new album costs several MusicBrainz requests at 1 req/s
 
@@ -39,7 +40,7 @@ async def save_listens(db: AsyncSession, job: ImportJob, items: list[dict]) -> i
             if meta:  # Spotify sends cover and id: no MusicBrainz lookup needed
                 album_id = (await external.add_album(db, **meta)).id
             elif existing:
-                album_id = existing.id
+                album_id = existing.main_album_id or existing.id
             elif lookups < MAX_NEW_ALBUMS:
                 lookups += 1
                 try:
@@ -64,6 +65,9 @@ async def save_listens(db: AsyncSession, job: ImportJob, items: list[dict]) -> i
         job.items_done += 1
         await db.commit()
 
+    # an album met first may have become an edition of one met later
+    mains = await repo.main_ids(db, [a for a in album_ids.values() if a])
+    album_ids = {key: mains.get(a) for key, a in album_ids.items()}
     rows = [{"id": new_id(), "user_id": job.user_id, "artist_id": artist_ids[i["artist"]],
              "album_id": album_ids[i["artist"], i["album"] or ""], "track_title": i["track"][:500],
              "played_at": i["played_at"], "source": i["source"], "duration_ms": i.get("duration_ms")} for i in items]
@@ -125,14 +129,28 @@ def _spotify_item(track: dict, played_at: datetime, source: str) -> dict:
 
 
 async def _recently_played(token: str) -> list[dict]:
-    recent = await spotify.get(token, "me/player/recently-played", limit=50)
+    recent = await spotify.get(token, "me/player/recently-played", limit=RECENT_LIMIT)
     return [_spotify_item(x["track"], datetime.fromisoformat(x["played_at"].replace("Z", "+00:00")), "spotify")
             for x in recent.get("items", []) if _named(x.get("track"))]
+
+
+async def note_gap(db: AsyncSession, account: ExternalAccount, plays: list[dict]) -> None:
+    """A full answer that starts after the previous sync means that plays between them are lost."""
+    if account.last_sync_at is None or len(plays) < RECENT_LIMIT:
+        return
+    first = min(p["played_at"] for p in plays)
+    known = await db.scalar(select(func.max(Listen.played_at)).where(
+        Listen.user_id == account.user_id, Listen.source == "spotify", Listen.played_at < first))
+    if first > account.last_sync_at and first - account.last_sync_at > timedelta(minutes=10):
+        db.add(ListenGap(user_id=account.user_id, started_at=max(known or account.last_sync_at, account.last_sync_at),
+                         ended_at=first))
+        await db.commit()
 
 
 async def sync_recent(db: AsyncSession, account: ExternalAccount) -> None:
     """Light periodic sync that keeps the friends activity fresh."""
     items = await _recently_played(await spotify_token(db, account))
+    await note_gap(db, account, items)
     if items:  # the job only carries the user id and progress; it is never stored
         await save_listens(db, ImportJob(user_id=account.user_id, provider="spotify"), items)
         await db.refresh(account)  # a failed album lookup rolls back and expires it
@@ -154,6 +172,7 @@ async def collect_spotify(db: AsyncSession, account: ExternalAccount) -> list[di
     token = await spotify_token(db, account)
     now = datetime.now(UTC).replace(microsecond=0)
     items = await _recently_played(token)
+    await note_gap(db, account, items)
     # Recent plays alone are too narrow for a genre profile: add the favourites of all three
     # periods and the saved albums. They carry no play times: a snapshot, replaced on every import.
     tracks: dict[tuple[str, str], dict] = {}

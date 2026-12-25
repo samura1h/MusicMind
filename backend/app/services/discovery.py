@@ -12,7 +12,7 @@ from app.core.errors import AppError
 from app.integrations import apple, deezer, musicbrainz, spotify
 from app.models import AlbumArtist, AlbumTag, Artist, ArtistTag, ExternalAccount, Listen, SimilarArtist
 from app.repositories import catalog as repo
-from app.services import catalog, external
+from app.services import catalog, external, matching
 
 log = logging.getLogger("discovery")
 COARSE = external.COARSE
@@ -108,7 +108,7 @@ async def add_similar(db: AsyncSession, user_id: str) -> list[Artist]:
     own_ids: set[int] = set()  # Deezer may spell a favourite differently (Korn is "KoЯn" among related artists)
     for place, artist in enumerate(listened[:TOP_ARTISTS]):
         try:
-            source = await deezer.find_artist(artist.name)
+            source = await matching.match(db, artist)
             if not source:
                 continue
             own_ids.add(source["id"])

@@ -1,23 +1,26 @@
 """Track lists are loaded when an album is opened for rating: most albums are added without them."""
 
 import logging
-import re
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
+from app.core.names import name_key
 from app.integrations import deezer, spotify
 from app.models import Album, Track
 from app.repositories import catalog as repo
-from app.services import discovery
+from app.services import discovery, editions, matching
 
 log = logging.getLogger("tracklist")
-EDITION = re.compile(r"\s*[(\[].*?[)\]]|\s+- (Single|EP)$")  # "Ten (Deluxe Edition)" -> "Ten"
+RELEASE = (" - Single", " - EP")
 
 
 def clean_title(title: str) -> str:
-    return EDITION.sub("", title) or title
+    """The title other services know: "Ten (Deluxe Edition)" -> "Ten"."""
+    for tail in RELEASE:
+        title = title.removesuffix(tail)
+    return editions.BRACKETS.sub("", title).strip() or title
 
 
 async def _from_spotify(db: AsyncSession, album: Album, user_id: str) -> list[dict]:
@@ -37,6 +40,11 @@ async def _from_spotify(db: AsyncSession, album: Album, user_id: str) -> list[di
 async def _from_deezer(db: AsyncSession, album: Album) -> list[dict]:
     artists = (await repo.artists_of(db, [album.id])).get(album.id)
     found = await deezer.find_album(artists[0].name, clean_title(album.title)) if artists else None
+    if not found and artists:  # the artist may be written in another alphabet there
+        title = clean_title(album.title)
+        found = next((a for a in await deezer.search_albums(title)
+                      if name_key(a["title"]) == name_key(title) and matching.close(a["artist"]["name"],
+                                                                                    artists[0].name)), None)
     if not found:
         return []
     return [{"title": t["title"], "position": t.get("track_position") or n, "disc_number": t.get("disk_number") or 1,
@@ -61,5 +69,7 @@ async def ensure(db: AsyncSession, album: Album, user_id: str) -> list[Track]:
     await db.scalar(select(Album.id).where(Album.id == album.id).with_for_update())
     if not (await repo.tracks_of(db, [album.id])).get(album.id):
         db.add_all(Track(album_id=album.id, **{**r, "title": r["title"][:500]}) for r in rows)
+        await db.flush()
+        await editions.carry_songs(db, album)
     await db.commit()
     return (await repo.tracks_of(db, [album.id])).get(album.id, [])

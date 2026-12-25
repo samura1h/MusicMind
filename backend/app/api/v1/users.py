@@ -5,8 +5,10 @@ from app.core.deps import DB, CurrentUser, OptionalUser, Writer
 from app.core.errors import AppError, not_found
 from app.integrations import apple
 from app.models import Album, Artist, ExternalAccount, Follow, Listen, Rating, Review, User
+from app.repositories import catalog as catalog_repo
+from app.repositories import ratings as ratings_repo
 from app.schemas import ProfilePatch, TopIn
-from app.services import serialize, snapshot
+from app.services import notify, serialize, snapshot
 
 router = APIRouter(tags=["users"])
 
@@ -38,7 +40,7 @@ async def patch_me(data: ProfilePatch, user: Writer, db: DB):
 @router.put("/users/me/top")
 async def put_top(data: TopIn, user: Writer, db: DB):
     """The five albums and songs of the profile card, in the order the user likes them."""
-    known = set(await db.scalars(select(Album.id).where(Album.id.in_(data.albums))))
+    known = await catalog_repo.main_ids(db, data.albums)
     if len(known) != len(data.albums):
         raise not_found("Альбом не знайдено")
     songs = {s["id"]: s for s in (user.top or {}).get("songs", [])}
@@ -48,7 +50,7 @@ async def put_top(data: TopIn, user: Writer, db: DB):
                               "coverUrl": apple.large_art(x.get("artworkUrl100", "")) or None}
     if any(i not in songs for i in data.songs):
         raise not_found("Пісню не знайдено")
-    user.top = {"albums": data.albums, "songs": [songs[i] for i in data.songs]}
+    user.top = {"albums": list(dict.fromkeys(known[a] for a in data.albums)), "songs": [songs[i] for i in data.songs]}
     await db.commit()
     return user.top
 
@@ -97,11 +99,23 @@ async def friends_activity(me: CurrentUser, db: DB):
 @router.get("/feed")
 async def feed(me: CurrentUser, db: DB):
     followed = select(Follow.followee_id).where(Follow.follower_id == me.id)
-    ratings = await db.scalars(select(Rating).where(Rating.user_id.in_(followed), Rating.target_type == "album")
+    ratings = await db.scalars(ratings_repo.shown_ratings(Rating).where(Rating.user_id.in_(followed))
                                .order_by(Rating.updated_at.desc()).limit(20))
     reviews = await db.execute(select(Review, Rating.score).join(Rating, Rating.id == Review.rating_id)
-                               .where(Review.user_id.in_(followed), Review.is_hidden.is_(False))
+                               .join(Album, Album.id == Review.album_id)
+                               .where(Album.main_album_id.is_(None), Review.user_id.in_(followed),
+                                      Review.is_hidden.is_(False))
                                .order_by(Review.created_at.desc()).limit(20))
     items = [{"kind": "rating", **serialize.rating(r)} for r in ratings]
     items += [{"kind": "review", **serialize.review(r, score)} for r, score in reviews]
     return sorted(items, key=lambda x: x["date"], reverse=True)[:20]
+
+
+@router.get("/notifications")
+async def notifications(me: CurrentUser, db: DB):
+    return await notify.latest(db, me.id)
+
+
+@router.post("/notifications/read", status_code=204)
+async def read_notifications(me: CurrentUser, db: DB):
+    await notify.mark_read(db, me.id)

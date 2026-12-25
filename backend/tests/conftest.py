@@ -15,6 +15,7 @@ from httpx import ASGITransport, AsyncClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
 from app.core import redis as redis_module  # noqa: E402
+from app.core import security  # noqa: E402
 from app.core.db import Session, engine  # noqa: E402
 from app.integrations import base  # noqa: E402
 from app.main import app  # noqa: E402
@@ -22,10 +23,13 @@ from app.models import Album, AlbumArtist, AlbumTag, Artist, Base, Role, Tag, Us
 from app.workers import queue  # noqa: E402
 
 # the tested view is the one the migration creates
-_path = Path(__file__).parents[1] / "alembic/versions/0006_scores_with_tracks.py"
-_spec = importlib.util.spec_from_file_location("migration_0006", _path)
+_path = Path(__file__).parents[1] / "alembic/versions/0008_album_editions.py"
+_spec = importlib.util.spec_from_file_location("migration_0008", _path)
 migration = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(migration)
+
+
+CHEAP_SALT = security.bcrypt.gensalt(4)  # hashing is slow on purpose, tests need not wait
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -51,6 +55,7 @@ async def clean(monkeypatch):
         return None
 
     monkeypatch.setattr(queue, "enqueue", fake_enqueue)
+    monkeypatch.setattr(security.bcrypt, "gensalt", lambda: CHEAP_SALT)
     monkeypatch.setattr(base, "acquire_slot", no_wait)
     monkeypatch.setattr(base, "RETRY_DELAY", 0)
     redis_module.set_redis(FakeAsyncRedis(decode_responses=True))

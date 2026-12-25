@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
-from app.models import Album, AlbumTag, Artist, ArtistTag, Listen, Track
+from app.models import Album, AlbumTag, Artist, ArtistTag, Listen, ListenGap, Track
 from app.repositories import catalog as repo
 from app.services import math_model as mm
 
@@ -76,6 +76,32 @@ async def _genres(db: AsyncSession, rows: list, lengths: list[int]) -> list[dict
     return [{"tag": tag, "ms": round(ms)} for tag, ms in result.most_common(10)]
 
 
+async def streak(db: AsyncSession, user_id: str, tz_name: str, now: datetime | None = None) -> dict:
+    """Days in a row with music, and a calendar of the last year."""
+    tz = timezone(tz_name)
+    today = (now or datetime.now(UTC)).astimezone(tz).date()
+    plays = Counter(at.astimezone(tz).date() for at in await db.scalars(
+        select(Listen.played_at).where(Listen.user_id == user_id, Listen.source != "spotify_top")))
+    longest = run = 0
+    previous = None
+    for day in sorted(plays):
+        run = run + 1 if previous and day - previous == timedelta(days=1) else 1
+        longest, previous = max(longest, run), day
+    # today is not over yet, so a streak that reached yesterday is still alive
+    current = run if previous and today - previous <= timedelta(days=1) else 0
+    first = today - timedelta(days=364)
+    return {"current": current, "longest": longest, "today": plays[today] > 0,
+            "days": [{"date": (first + timedelta(days=n)).isoformat(), "plays": plays[first + timedelta(days=n)]}
+                     for n in range(365)]}
+
+
+async def _gaps(db: AsyncSession, user_id: str, tz: ZoneInfo, start: date, end: date) -> list[dict]:
+    """Days of the period for which Spotify could not return every play."""
+    rows = await db.scalars(select(ListenGap).where(ListenGap.user_id == user_id).order_by(ListenGap.started_at))
+    days = [(g.started_at.astimezone(tz).date(), g.ended_at.astimezone(tz).date()) for g in rows]
+    return [{"from": a.isoformat(), "to": b.isoformat()} for a, b in days if a <= end and b >= start]
+
+
 async def stats(db: AsyncSession, user_id: str, period: str, tz_name: str, now: datetime | None = None,
                 day: date | None = None) -> dict:
     """`day` picks the date for the period "day"; other periods end today."""
@@ -117,6 +143,7 @@ async def stats(db: AsyncSession, user_id: str, period: str, tz_name: str, now: 
     return {
         "period": period, "date": today.isoformat(), "since": since.isoformat() if since else None,
         "totalMs": total, "plays": len(rows), "estimated": estimated,
+        "gaps": await _gaps(db, user_id, tz, start, today),
         "tracks": len(tracks), "artists": len(artists), "albums": len(albums), "activeDays": len(by_day),
         "avgMsPerDay": round(total / max(1, (today - first).days + 1)),
         "timeline": _timeline(first if (size or 0) > DAILY_UP_TO or not size else start, today, by_day),

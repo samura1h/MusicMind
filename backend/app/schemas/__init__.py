@@ -39,6 +39,24 @@ class ReviewPatch(BaseModel):
     body: str = Field(min_length=20, max_length=10_000)
 
 
+class ReplyIn(BaseModel):
+    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class MergeIn(BaseModel):
+    into: str = Field(max_length=36)
+
+
+class WeeklyIn(BaseModel):
+    album_id: str = Field(max_length=36)
+
+
+class PhotoIn(BaseModel):
+    """A photo from the Deezer artist, from an address, or none at all."""
+    deezer_id: int | None = Field(None, ge=1)
+    url: str | None = Field(None, pattern=r"^https://[^\s\"'<>]+$", max_length=1000)
+
+
 class ReportIn(BaseModel):
     reason: str = Field(min_length=3, max_length=300)
 

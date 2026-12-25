@@ -12,6 +12,7 @@ from app.integrations import coverart, lastfm, musicbrainz
 from app.integrations.base import ProviderError
 from app.models import Album, AlbumArtist, AlbumTag, Artist, ArtistTag, Rating, SimilarArtist, Track
 from app.repositories import catalog as repo
+from app.services import editions
 
 log = logging.getLogger("catalog")
 STALE_AFTER = timedelta(days=30)
@@ -118,7 +119,7 @@ async def ingest_album(db: AsyncSession, mbid: str, existing: Album | None = Non
         raise AppError(422, "bad_mbid", "Некоректний ідентифікатор MusicBrainz")
     album = existing or await repo.album_by_mbid(db, mbid)
     if album and not existing and album.fetched_at and datetime.now(UTC) - album.fetched_at < STALE_AFTER:
-        return album
+        return await editions.root(db, album)
     try:
         group = await musicbrainz.release_group(mbid)
     except ProviderError as exc:
@@ -182,6 +183,7 @@ async def ingest_album(db: AsyncSession, mbid: str, existing: Album | None = Non
         for track in (t for tracks in old.values() for t in tracks if t.id not in rated):
             await db.delete(track)
     album.fetched_at = datetime.now(UTC)
+    album = await editions.attach(db, album)
     await db.commit()
     return album
 
@@ -189,7 +191,7 @@ async def ingest_album(db: AsyncSession, mbid: str, existing: Album | None = Non
 async def find_or_ingest(db: AsyncSession, artist: str, title: str) -> Album | None:
     """Matches an imported listen (artist + album names) with the catalogue or MusicBrainz."""
     if album := await repo.album_by_names(db, artist, title):
-        return album
+        return await editions.root(db, album)
     query = f"releasegroup:{musicbrainz.quote(title)} AND artist:{musicbrainz.quote(artist)}"
     found = await musicbrainz.search_release_groups(query, limit=5)
     if not found or int(found[0].get("score", 0)) < 85:

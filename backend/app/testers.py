@@ -111,7 +111,8 @@ async def run() -> None:
         albums, seen = [], set()
         for album, artist in (await db.execute(
                 select(Album, Artist.name).join(AlbumArtist, AlbumArtist.album_id == Album.id)
-                .join(Artist, Artist.id == AlbumArtist.artist_id).order_by(func.length(Album.title), Album.id))).all():
+                .join(Artist, Artist.id == AlbumArtist.artist_id)
+                .where(Album.main_album_id.is_(None)).order_by(func.length(Album.title), Album.id))).all():
             key = (artist.lower(), album.title.lower().split(" (")[0].split(" [")[0].split(" - ")[0])
             if key not in seen and artist.lower() != "various artists":
                 seen.add(key)

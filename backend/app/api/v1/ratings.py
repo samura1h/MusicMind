@@ -1,15 +1,18 @@
+from datetime import UTC, datetime, timedelta
+
 from fastapi import APIRouter, Query
 from sqlalchemy import func, select
 
 from app.core.deps import DB, Writer
 from app.core.errors import forbidden, not_found
-from app.models import Album, Rating, Track, User
+from app.models import Album, Rating, RatingHistory, Track, User
 from app.repositories import ratings as ratings_repo
 from app.schemas import RatingIn
-from app.services import serialize
+from app.services import editions, notify, serialize
 from app.workers import queue
 
 router = APIRouter(tags=["ratings"])
+SECOND_THOUGHT = timedelta(minutes=10)  # a quicker change corrects a slip and is not a new opinion
 
 
 async def after_rating(user_id: str) -> None:
@@ -24,16 +27,23 @@ async def put_rating(data: RatingIn, user: Writer, db: DB):
     subject = await db.get(target, data.target_id)
     if subject is None:
         raise not_found("Такого об'єкта немає")
+    if isinstance(subject, Album):
+        subject = await editions.root(db, subject)
     rating = await db.scalar(select(Rating).where(
-        Rating.user_id == user.id, Rating.target_type == data.target_type, Rating.target_id == data.target_id))
+        Rating.user_id == user.id, Rating.target_type == data.target_type, Rating.target_id == subject.id))
     if rating is None:
-        rating = Rating(user_id=user.id, target_type=data.target_type, target_id=data.target_id)
+        rating = Rating(user_id=user.id, target_type=data.target_type, target_id=subject.id)
         db.add(rating)
+    elif (isinstance(subject, Album) and rating.score != data.score
+          and datetime.now(UTC) - rating.updated_at > SECOND_THOUGHT):
+        db.add(RatingHistory(user_id=user.id, album_id=subject.id, score=rating.score, rated_at=rating.updated_at))
     rating.score = data.score
     rating.updated_at = func.now()
     if isinstance(subject, Track):
         await db.flush()
         await ratings_repo.rate_by_tracks(db, user.id, subject.album_id)
+    else:
+        await notify.friend_rated(db, user, subject.id)
     await db.commit()
     await db.refresh(rating)
     await after_rating(user.id)
@@ -57,6 +67,6 @@ async def user_ratings(username: str, db: DB, page: int = Query(1, ge=1), size: 
     user = await db.scalar(select(User).where(User.username == username))
     if user is None:
         raise not_found("Такого користувача немає")
-    rows = await db.scalars(select(Rating).where(Rating.user_id == user.id, Rating.target_type == "album")
+    rows = await db.scalars(ratings_repo.shown_ratings(Rating).where(Rating.user_id == user.id)
                             .order_by(Rating.updated_at.desc()).offset((page - 1) * size).limit(size))
     return [serialize.rating(r) for r in rows]
