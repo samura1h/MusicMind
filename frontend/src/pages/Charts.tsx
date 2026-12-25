@@ -1,6 +1,8 @@
 import { useSearchParams } from "react-router-dom";
 import { allTags, useDb } from "@/api/db";
-import { AlbumRow } from "@/components/cards";
+import { QuickRate } from "@/components/AlbumRating";
+import { Backdrop } from "@/components/Backdrop";
+import { AlbumCard, AlbumRow } from "@/components/cards";
 import { PageHeader } from "@/components/AppShell";
 import { Segmented } from "@/components/ui";
 import { EmptyState, ScoreBadge, Select } from "@/components/ui";
@@ -9,13 +11,12 @@ import { count, decimal } from "@/lib/format";
 import { BarChart3 } from "lucide-react";
 import { CountryChart } from "@/components/CountryChart";
 
-const decades = [1970, 1980, 1990, 2000, 2010];
-
 function MusicMindChart() {
   const [params, setParams] = useSearchParams();
   const genre = params.get("genre") ?? "";
   const decade = params.get("decade") ?? "";
   const db = useDb();
+  const decades = [...new Set(db.albums.filter((a) => a.year).map((a) => Math.floor(a.year / 10) * 10))].sort();
   const rows = db.chart({ genre: genre || undefined, decade: decade ? Number(decade) : undefined });
   const update = (k: string, v: string) => {
     const next = new URLSearchParams(params);
@@ -34,13 +35,25 @@ function MusicMindChart() {
       {rows.length === 0 ? (
         <EmptyState icon={<BarChart3 size={22} />} title="За цими фільтрами альбомів немає">Спробуйте інше десятиліття або приберіть жанр.</EmptyState>
       ) : (
-        <ol className="divide-y divide-line">
-          {rows.map(({ album, stats }, i) => (
+        <>
+        <ol className="-mx-4 mb-8 flex snap-x scroll-px-4 gap-4 overflow-x-auto px-4 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0" aria-label="Перша трійка">
+          {rows.slice(0, 3).map(({ album, stats }, i) => (
+            <li key={album.id} className="relative isolate w-[72%] min-w-0 shrink-0 snap-start sm:w-auto rounded-[var(--radius-lg)] border border-line bg-surface p-5">
+              <Backdrop album={album} />
+              <p className="num mb-3 text-3xl font-bold">{i + 1}</p>
+              <AlbumCard album={album} rating={stats.shown} />
+              <div className="mt-3"><QuickRate album={album} /></div>
+            </li>
+          ))}
+        </ol>
+        <ol start={4} className="divide-y divide-line">
+          {rows.slice(3).map(({ album, stats }, i) => (
             <li key={album.id}>
-              <AlbumRow album={album} rank={i + 1} right={
+              <AlbumRow album={album} rank={i + 4} right={
                 <div className="flex items-center gap-5">
-                  <div className="hidden w-40 lg:block"><Waveform distribution={stats.distribution} mine={db.myScore(album.id)} height={32} compact /></div>
-                  <div className="hidden text-right text-sm sm:block">
+                  <div className="hidden w-32 lg:block"><Waveform distribution={stats.distribution} mine={db.myScore(album.id)} height={32} compact /></div>
+                  <div className="hidden sm:block"><QuickRate album={album} /></div>
+                  <div className="hidden text-right text-sm xl:block">
                     <p className="num text-ink-2">середня {decimal(stats.avg)}</p>
                     <p className="num text-ink-3">{count(stats.count, ["оцінка", "оцінки", "оцінок"])}</p>
                   </div>
@@ -50,6 +63,7 @@ function MusicMindChart() {
             </li>
           ))}
         </ol>
+        </>
       )}
     </div>
   );
@@ -57,11 +71,12 @@ function MusicMindChart() {
 
 export default function ChartsPage() {
   const [params, setParams] = useSearchParams();
+  const top = useDb().chart({})[0]?.album;
   // Посилання з жанром веде одразу в чарт MusicMind
   const tab = params.get("tab") ?? (params.get("genre") ? "local" : "country");
   return (
     <div>
-      <PageHeader title="Чарти" />
+      <PageHeader title="Чарти" glow={top} />
       <div className="mb-6">
         <Segmented label="Який чарт" value={tab} onChange={(v) => setParams({ tab: v }, { replace: true })}
           options={[{ value: "country", label: "За країнами" }, { value: "local", label: "Оцінки MusicMind" }]} />

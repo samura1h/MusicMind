@@ -98,18 +98,20 @@ async def user_token(db: AsyncSession, user_id: str) -> str | None:
         return None
 
 
-async def add_similar(db: AsyncSession, user_id: str) -> int:
+async def add_similar(db: AsyncSession, user_id: str) -> list[Artist]:
     """New artists close to several favourites come first; one album is added for each."""
     listened = await favourite_artists(db, user_id)
     known = {a.name.casefold() for a in listened}
     votes: Counter = Counter()
     links: dict[str, list[tuple[str, float]]] = {}
     found: dict[str, dict] = {}
+    own_ids: set[int] = set()  # Deezer may spell a favourite differently (Korn is "KoЯn" among related artists)
     for place, artist in enumerate(listened[:TOP_ARTISTS]):
         try:
             source = await deezer.find_artist(artist.name)
             if not source:
                 continue
+            own_ids.add(source["id"])
             for rank, other in enumerate(await deezer.related(source["id"])):
                 name = other["name"].casefold()
                 if name in known:
@@ -122,8 +124,9 @@ async def add_similar(db: AsyncSession, user_id: str) -> int:
             log.warning("related to %s: %s", artist.name, exc.message)
 
     token = await user_token(db, user_id)
-    added = 0
-    for name, _ in votes.most_common(NEW_ARTISTS):
+    added: list[Artist] = []
+    fresh = [name for name, _ in votes.most_common() if found[name]["id"] not in own_ids]
+    for name in fresh[:NEW_ARTISTS]:
         try:
             item = await deezer.top_album(found[name]["id"])
         except AppError as exc:
@@ -136,23 +139,24 @@ async def add_similar(db: AsyncSession, user_id: str) -> int:
             db, artist=artist_name, title=item["title"], cover_url=item.get("cover_xl"),
             release_date=item.get("release_date"), spotify_id=await find_spotify_id(token, artist_name, item["title"]))
         performer = (await repo.artists_of(db, [album.id]))[album.id][0]
-        await tag_artist(db, performer)
         for source_id, match in links[name]:
             await db.merge(SimilarArtist(artist_id=source_id, similar_id=performer.id, match=match))
             await db.merge(SimilarArtist(artist_id=performer.id, similar_id=source_id, match=match))
         await db.commit()
-        added += 1
+        added.append(performer)
     return added
 
 
 async def refresh(db: AsyncSession, user_id: str) -> None:
-    for n, artist in enumerate(await favourite_artists(db, user_id), start=1):
+    """Similar albums go first: until they arrive the user only sees what other people imported."""
+    added = await add_similar(db, user_id)
+    listened = await favourite_artists(db, user_id)
+    queue = {a.id: a for a in [*listened[:TOP_ARTISTS], *added, *listened]}
+    for n, artist in enumerate(queue.values(), start=1):
         await tag_artist(db, artist)
         if n % 10 == 0:  # MusicBrainz is slow: show genres as they arrive
             await inherit_album_tags(db)
     await inherit_album_tags(db)
-    added = await add_similar(db, user_id)
-    await inherit_album_tags(db)
-    log.info("recommendations for %s: %s similar albums", user_id, added)
+    log.info("recommendations for %s: %s similar albums", user_id, len(added))
 
 

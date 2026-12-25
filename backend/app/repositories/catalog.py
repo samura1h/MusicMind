@@ -24,7 +24,7 @@ async def artist_by_mbid(db: AsyncSession, mbid: str) -> Artist | None:
 
 async def search_albums(db: AsyncSession, query: str, limit: int = 20) -> list[Album]:
     ts = func.plainto_tsquery("simple", query)
-    stmt = select(Album).where(or_(Album.search_vector.op("@@")(ts), Album.title.ilike(f"%{query}%")))
+    stmt = select(Album).where(or_(Album.search_vector.op("@@")(ts), Album.title.icontains(query, autoescape=True)))
     return list(await db.scalars(stmt.order_by(Album.lastfm_listeners.desc()).limit(limit)))
 
 

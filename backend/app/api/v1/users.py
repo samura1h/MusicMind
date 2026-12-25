@@ -3,8 +3,9 @@ from sqlalchemy import select
 
 from app.core.deps import DB, CurrentUser, OptionalUser, Writer
 from app.core.errors import AppError, not_found
-from app.models import Album, Artist, Follow, Listen, Rating, Review, User
-from app.schemas import ProfilePatch
+from app.integrations import apple
+from app.models import Album, Artist, ExternalAccount, Follow, Listen, Rating, Review, User
+from app.schemas import ProfilePatch, TopIn
 from app.services import serialize, snapshot
 
 router = APIRouter(tags=["users"])
@@ -34,6 +35,24 @@ async def patch_me(data: ProfilePatch, user: Writer, db: DB):
     return serialize.user(user)
 
 
+@router.put("/users/me/top")
+async def put_top(data: TopIn, user: Writer, db: DB):
+    """The five albums and songs of the profile card, in the order the user likes them."""
+    known = set(await db.scalars(select(Album.id).where(Album.id.in_(data.albums))))
+    if len(known) != len(data.albums):
+        raise not_found("Альбом не знайдено")
+    songs = {s["id"]: s for s in (user.top or {}).get("songs", [])}
+    if missing := [i for i in data.songs if i not in songs]:
+        for song_id, x in (await apple.songs(missing, data.country)).items():
+            songs[song_id] = {"id": song_id, "title": x["trackName"], "artist": x["artistName"],
+                              "coverUrl": apple.large_art(x.get("artworkUrl100", "")) or None}
+    if any(i not in songs for i in data.songs):
+        raise not_found("Пісню не знайдено")
+    user.top = {"albums": data.albums, "songs": [songs[i] for i in data.songs]}
+    await db.commit()
+    return user.top
+
+
 @router.get("/users/{username}")
 async def profile(username: str, db: DB):
     return serialize.user(await _user(db, username))
@@ -58,10 +77,12 @@ async def unfollow(username: str, me: Writer, db: DB):
 
 @router.get("/activity/friends")
 async def friends_activity(me: CurrentUser, db: DB):
-    """The latest track of everyone the user follows, newest first."""
+    """The latest Spotify play of every followed user with a connected Spotify, newest first."""
     latest = (select(Listen).join(Follow, Follow.followee_id == Listen.user_id)
+              .join(ExternalAccount, (ExternalAccount.user_id == Listen.user_id)
+                    & (ExternalAccount.provider == "spotify"))
               # "spotify_top" rows are favourites without a real play time
-              .where(Follow.follower_id == me.id, Listen.source != "spotify_top")
+              .where(Follow.follower_id == me.id, Listen.source == "spotify")
               .distinct(Listen.user_id).order_by(Listen.user_id, Listen.played_at.desc())).subquery()
     rows = await db.execute(
         select(latest.c.user_id, latest.c.track_title, latest.c.played_at, latest.c.album_id, Artist.name,

@@ -1,12 +1,12 @@
 import { Link } from "react-router-dom";
-import { Heart, Flag } from "lucide-react";
+import { Heart, Flag, Trash2 } from "lucide-react";
 import type { Album, Review } from "@/api/types";
 import { artistOf, albumsById, useDb, usersById } from "@/api/db";
 import { useApp } from "@/store/app";
 import { Cover } from "./Cover";
 import { Playable } from "./Player";
 import { Avatar, ScoreBadge, useToast } from "./ui";
-import { date, score as fmt } from "@/lib/format";
+import { date, score as fmt, year } from "@/lib/format";
 import { cn } from "@/lib/cn";
 
 /** Картка альбому для сіток: обкладинка, назва, артист, рік і зважений рейтинг. */
@@ -26,10 +26,10 @@ export function AlbumCard({ album, rating, mine, caption }: {
       <div className="mt-2.5 min-w-0">
         <p className="truncate font-medium text-ink group-hover:text-accent">{album.title}</p>
         <p className="truncate text-sm text-ink-2">
-          {artist.name} · <span className="num">{album.year}</span>
+          {artist.name} · <span className="num">{year(album.year)}</span>
         </p>
         {album.tags[0] && <p className="truncate text-xs text-ink-3">{album.tags[0].tag}</p>}
-        {mine !== undefined && <p className="num mt-0.5 text-xs text-ink-3">Ваша оцінка {fmt(mine)}</p>}
+        {mine !== undefined && <p className="num mt-0.5 text-xs text-ink-3">Ваш бал {fmt(mine)}</p>}
         {caption && <p className="mt-0.5 line-clamp-2 text-xs text-ink-3">{caption}</p>}
       </div>
     </Link>
@@ -46,7 +46,7 @@ export function AlbumRow({ album, rank, right }: { album: Album; rank?: number; 
       <div className="min-w-0 flex-1">
         <Link to={`/album/${album.id}`} className="block truncate font-medium hover:text-accent">{album.title}</Link>
         <Link to={`/artist/${album.artistId}`} className="block truncate text-sm text-ink-2 hover:text-ink">
-          {artistOf(album).name} <span className="text-ink-3">· <span className="num">{album.year}</span>{album.tags[0] && ` · ${album.tags[0].tag}`}</span>
+          {artistOf(album).name} <span className="text-ink-3">· <span className="num">{year(album.year)}</span>{album.tags[0] && ` · ${album.tags[0].tag}`}</span>
         </Link>
       </div>
       {right}
@@ -58,7 +58,9 @@ export function AlbumRow({ album, rank, right }: { album: Album; rank?: number; 
 export function ReviewCard({ review, showAlbum }: { review: Review; showAlbum?: boolean }) {
   const user = usersById.get(review.userId)!;
   const album = albumsById.get(review.albumId)!;
-  const liked = useDb().liked.includes(review.id);
+  const db = useDb();
+  const liked = db.liked.includes(review.id);
+  const removeReview = useApp((s) => s.removeReview);
   const report = useApp((s) => s.report);
   const toggleLike = useApp((s) => s.toggleLike);
   const toast = useToast();
@@ -96,15 +98,26 @@ export function ReviewCard({ review, showAlbum }: { review: Review; showAlbum?: 
           <span className="num">{review.likes}</span>
           <span className="sr-only">{liked ? "Прибрати вподобання" : "Вподобати"}</span>
         </button>
-        <button
-          onClick={async () => {
-            const reason = window.prompt("Чому ви скаржитесь на цю рецензію?")?.trim();
-            if (reason && reason.length >= 3 && (await report(review.id, reason))) toast("Скаргу надіслано модераторам");
-          }}
-          className="pressable inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 text-ink-3 hover:bg-raised hover:text-ink-2"
-        >
-          <Flag size={15} aria-hidden="true" /> Поскаржитися
-        </button>
+        {review.userId === db.me.id ? (
+          <button
+            onClick={async () => {
+              if (window.confirm("Видалити рецензію? Ваша оцінка альбому залишиться.") && (await removeReview(review.id))) toast("Рецензію видалено");
+            }}
+            className="pressable inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 text-ink-3 hover:bg-raised hover:text-ink-2"
+          >
+            <Trash2 size={15} aria-hidden="true" /> Видалити
+          </button>
+        ) : (
+          <button
+            onClick={async () => {
+              const reason = window.prompt("Чому ви скаржитесь на цю рецензію?")?.trim();
+              if (reason && reason.length >= 3 && (await report(review.id, reason))) toast("Скаргу надіслано модераторам");
+            }}
+            className="pressable inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 text-ink-3 hover:bg-raised hover:text-ink-2"
+          >
+            <Flag size={15} aria-hidden="true" /> Поскаржитися
+          </button>
+        )}
       </footer>
     </article>
   );

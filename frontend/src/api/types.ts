@@ -8,6 +8,7 @@ export interface Artist {
   name: string;
   country?: string;
   type: "person" | "group";
+  imageUrl?: string | null;
   beginYear?: number;
   tags: TagWeight[];
   similar: { artistId: ID; match: number }[];
@@ -20,6 +21,7 @@ export interface TagWeight {
 }
 
 export interface Track {
+  id: ID;
   position: number;
   title: string;
 }
@@ -40,6 +42,13 @@ export interface Album {
   lastfmListeners: number;
 }
 
+export interface Song {
+  id: string;
+  title: string;
+  artist: string;
+  coverUrl: string | null;
+}
+
 export interface User {
   id: ID;
   username: string;
@@ -48,9 +57,12 @@ export interface User {
   role: "user" | "moderator" | "admin";
   joined: string;
   hue: number; // колір аватара-заглушки
+  avatarUrl?: string | null; // фото з профілю Spotify
   lastfmUsername?: string;
+  top?: { albums: ID[]; songs: Song[] }; // вибрані вручну для картки
   favorites: ID[]; // топ-4 альбоми профілю
   blocked?: boolean;
+  spotify?: boolean; // connected Spotify; sent to signed-in users only
 }
 
 export interface Rating {
@@ -58,6 +70,7 @@ export interface Rating {
   userId: ID;
   albumId: ID;
   score: number; // 0.5–5.0, крок 0.5
+  value?: number; // бал з урахуванням оцінених пісень, формула (2.8); рахує бекенд
   date: string;
 }
 
@@ -126,5 +139,7 @@ export interface Snapshot {
   reports: Report[];
   following: ID[];
   likedReviews: ID[];
+  /** Мої оцінки окремих пісень. */
+  trackRatings: { id: ID; trackId: ID; score: number }[];
   integrations: { lastfm: Integration; spotify: Integration };
 }

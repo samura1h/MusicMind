@@ -39,7 +39,7 @@ async def taste(db: AsyncSession, user_id: str) -> dict:
         weights[(names[0].id, names[0].name)] += scores.get(album_id, 0) + log(1 + plays.get(album_id, 0))
     low, high = await listener_range(db)
     buckets = [0] * 10
-    for score in scores.values():
+    for score in (await ratings_repo.own_scores(db, user_id)).values():
         buckets[round(score * 2) - 1] += 1
     return {
         "vector": vector,
@@ -50,7 +50,7 @@ async def taste(db: AsyncSession, user_id: str) -> dict:
         "ratingsCount": len(scores),
         "distribution": buckets,
         "decades": sorted(Counter(a.release_year // 10 * 10 for a in albums if a.release_year).items()),
-        "topArtists": [{"id": i, "name": n} for (i, n), _ in weights.most_common(10)],
+        "topArtists": [{"id": i, "name": n, "weight": w} for (i, n), w in weights.most_common(10)],
         "totalPlays": sum(plays.values()),
     }
 
@@ -80,8 +80,12 @@ async def recommendations(db: AsyncSession, user_id: str, limit: int = 20) -> li
     heard = rated.keys() | (await ratings_repo.album_plays(db, user_id)).keys()
     albums = [a for a in await db.scalars(select(Album)) if a.id not in heard]
     artists = await catalog_repo.artists_of(db, [a.id for a in albums])
-    favourites = [a["id"] for a in profile["topArtists"]]
-    similar = await catalog_repo.similar_of(db, favourites)
+    favourites = {a["id"]: a["weight"] for a in profile["topArtists"]}
+    matches: dict[str, dict[str, float]] = {}
+    for favourite, links in (await catalog_repo.similar_of(db, list(favourites))).items():
+        for link in links:
+            matches.setdefault(link["artistId"], {})[favourite] = link["match"]
+    rarity = mm.tag_rarity(tags)
     weighted = dict((await db.execute(text("SELECT album_id, weighted FROM album_stats"))).all())
 
     result = []
@@ -89,13 +93,12 @@ async def recommendations(db: AsyncSession, user_id: str, limit: int = 20) -> li
         if not artists.get(album.id):
             continue
         artist = artists[album.id][0]
-        sim = max((s["match"] for fav in favourites if fav != artist.id
-                   for s in similar.get(fav, []) if s["artistId"] == artist.id), default=0.0)
-        genre = mm.cosine(profile["vector"], {t: w / 100 for t, w in tags.get(album.id, [])})
+        sim = mm.artist_similarity(matches.get(artist.id, {}), favourites)
+        genre = mm.genre_similarity(profile["vector"], tags.get(album.id, []), rarity)
         if genre <= 0 and not sim:
             continue
         result.append({"albumId": album.id, "title": album.title, "artist": artist.name,
-                       "artistId": artist.id, "genre": max(0.0, genre), "sim": sim,
+                       "artistId": artist.id, "genre": genre, "sim": sim,
                        "score": mm.recommendation_score(genre, sim, weighted.get(album.id, 0.0))})
     per_artist: Counter = Counter()
     top = []
@@ -130,7 +133,8 @@ async def year_stats(db: AsyncSession, user_id: str, year: int) -> dict:
         extract("year", Rating.updated_at) == year)))
     listens = (await db.execute(
         select(extract("month", Listen.played_at), func.count())
-        .where(Listen.user_id == user_id, extract("year", Listen.played_at) == year)
+        # "spotify_top" rows are favourites without a real play time
+        .where(Listen.user_id == user_id, Listen.source != "spotify_top", extract("year", Listen.played_at) == year)
         .group_by(extract("month", Listen.played_at)))).all()
     ids = [r.target_id for r in ratings]
     albums = {a.id: a for a in await db.scalars(select(Album).where(Album.id.in_(ids)))}

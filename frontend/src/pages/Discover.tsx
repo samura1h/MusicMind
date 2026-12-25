@@ -5,6 +5,7 @@ import { api } from "@/api/client";
 import { useDb } from "@/api/db";
 import { useApp } from "@/store/app";
 import { PageHeader } from "@/components/AppShell";
+import { cn } from "@/lib/cn";
 import { Button, EmptyState, Skeleton, TextLink } from "@/components/ui";
 
 interface Card { id: string; title: string; artist: string; coverUrl: string | null }
@@ -54,11 +55,11 @@ export default function DiscoverPage() {
           <section key={key} aria-label={title} className="mb-12">
             <h2 className="mb-4 text-xl font-semibold">{title}</h2>
             <ul className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-4 lg:grid-cols-6">
-              {library[key].map((a) => (
-                <li key={a.id} className="min-w-0">
-                  <button onClick={() => open(a.id)} className="pressable block w-full text-left">
-                    {a.coverUrl && <img src={a.coverUrl} alt="" loading="lazy" className="aspect-square w-full rounded-[var(--radius-xs)] object-cover" />}
-                    <span className="mt-2 block truncate font-medium">{a.title}</span>
+              {library[key].map((a, i) => (
+                <li key={a.id} className={cn("min-w-0", key === "top" && i === 0 && "col-span-2 sm:row-span-2")}>
+                  <button onClick={() => open(a.id)} className="pressable group block w-full text-left">
+                    {a.coverUrl && <img src={a.coverUrl} alt="" loading="lazy" className="aspect-square w-full rounded-[var(--radius-xs)] object-cover shadow-[0_8px_24px_-12px_rgb(0_0_0/0.8)]" />}
+                    <span className="mt-2 block truncate font-medium group-hover:text-accent">{a.title}</span>
                     <span className="block truncate text-sm text-ink-2">{a.artist}</span>
                     <span className="block truncate text-xs text-ink-3">{genreOf(a.artist)}</span>
                   </button>

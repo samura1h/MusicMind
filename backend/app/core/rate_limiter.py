@@ -21,6 +21,10 @@ async def acquire_slot(name: str, per_second: float) -> None:
         await asyncio.sleep(0.2)
 
 
+async def forget(key: str) -> None:
+    await get_redis().delete(key)
+
+
 async def hit(key: str, limit: int, window_seconds: int) -> bool:
     """Counts an attempt; returns False once the limit for the window is exceeded."""
     count = await get_redis().incr(key)

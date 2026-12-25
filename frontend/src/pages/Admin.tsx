@@ -6,7 +6,7 @@ import { useApp } from "@/store/app";
 import { PageHeader } from "@/components/AppShell";
 import { Button, EmptyState, useToast } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { date, num } from "@/lib/format";
+import { count, date, num } from "@/lib/format";
 
 const statusLabel = { open: "Відкрита", resolved: "Прийнято", rejected: "Відхилено" } as const;
 const statusClass = { open: "text-warning bg-warning/12 border-warning/30", resolved: "text-success bg-success/12 border-success/30", rejected: "text-ink-3 bg-raised border-line" } as const;
@@ -40,7 +40,7 @@ export default function AdminPage() {
   return (
     <div>
       <PageHeader title="Модерація">
-        {open ? `${open} ${open === 1 ? "скарга чекає" : "скарги чекають"} рішення.` : "Відкритих скарг немає."}
+        {open ? `${count(open, ["скарга чекає", "скарги чекають", "скарг чекають"])} рішення.` : "Відкритих скарг немає."}
       </PageHeader>
 
       <dl className="mb-10 grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-lg)] border border-line bg-line sm:grid-cols-4">

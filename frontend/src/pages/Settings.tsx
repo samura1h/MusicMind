@@ -1,11 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { CheckCircle2 } from "lucide-react";
-import { api } from "@/api/client";
+import { api, ApiError } from "@/api/client";
 import { useDb } from "@/api/db";
 import type { Integration } from "@/api/types";
 import { useApp } from "@/store/app";
 import { PageHeader } from "@/components/AppShell";
+import { HistoryUpload } from "@/components/HistoryUpload";
 import { Button, EmptyState, Input, Label, Textarea, TextLink, useToast } from "@/components/ui";
 import { date } from "@/lib/format";
 
@@ -46,7 +47,9 @@ function Progress({ jobId, onFinish }: { jobId: string; onFinish: () => void }) 
           return;
         }
       } catch (e) {
-        if (active) toast((e as Error).message);
+        if (!active) return;
+        toast((e as Error).message);
+        if (e instanceof ApiError && e.status < 500) return onFinish(); // такого завдання немає: далі питати марно
       }
       if (active) timer = setTimeout(poll, 2000);
     };
@@ -56,7 +59,7 @@ function Progress({ jobId, onFinish }: { jobId: string; onFinish: () => void }) 
 
   const percent = job?.total ? Math.round((100 * job.done) / job.total) : 0;
   return (
-    <div className="mt-5" role="status" aria-live="polite">
+    <div className="mb-6 rounded-[var(--radius-lg)] border border-line bg-surface p-5" role="status" aria-live="polite">
       <div className="mb-1.5 flex justify-between text-sm">
         <span className="text-ink-2">{job?.status === "running" ? "Зіставляємо альбоми…" : "Імпорт у черзі…"}</span>
         <span className="num">{percent}%</span>
@@ -123,9 +126,11 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="max-w-3xl">
+    <div>
       <PageHeader title="Налаштування" />
-      <div className="space-y-6">
+        {jobId && <Progress jobId={jobId} onFinish={finish} />}
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+        <div className="space-y-6">
         <Card title="Spotify" desc="Імпортуємо недавно прослухане й улюблені треки. Вони враховуються у профілі смаку разом з вашими оцінками.">
           {spotify.connected ? (
             <Connected info={spotify} busy={jobId !== ""} onImport={() => start("/integrations/spotify/import")} onDisconnect={() => disconnect("spotify")} />
@@ -134,6 +139,26 @@ export default function SettingsPage() {
           ) : (
             <Note>Spotify ще не налаштовано на сервері: додайте SPOTIFY_CLIENT_ID у файл .env і перезапустіть бекенд.</Note>
           )}
+        </Card>
+
+        <Card title="Повна історія Spotify" desc="Сайту Spotify віддає лише останні 50 треків. Давніші прослуховування є у файлах, які Spotify надсилає вам на запит.">
+          <HistoryUpload />
+        </Card>
+
+        </div>
+        <div className="space-y-6">
+        <Card title="Профіль">
+          <form className="grid gap-4" onSubmit={saveProfile}>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div><Label htmlFor="dn">Ім'я</Label><Input id="dn" name="dn" defaultValue={db.me.displayName} maxLength={80} required /></div>
+              <div><Label htmlFor="un" hint="латиниця, цифри, _">Нікнейм</Label><Input id="un" name="un" defaultValue={db.me.username} pattern="[a-z0-9_]{3,32}" required /></div>
+            </div>
+            <div><Label htmlFor="bio" hint="до 300 символів">Про себе</Label><Textarea id="bio" name="bio" defaultValue={db.me.bio} maxLength={300} className="min-h-24" /></div>
+            <div className="flex gap-2">
+              <Button variant="primary" type="submit">Зберегти</Button>
+              <Button type="button" variant="ghost" onClick={async () => { await signOut(); window.location.assign("/"); }}>Вийти</Button>
+            </div>
+          </form>
         </Card>
 
         <Card title="Last.fm" desc="Імпортуємо історію прослуховувань за останні 12 місяців.">
@@ -148,22 +173,7 @@ export default function SettingsPage() {
             <Note>Last.fm ще не налаштовано на сервері: додайте LASTFM_API_KEY у файл .env і перезапустіть бекенд.</Note>
           )}
         </Card>
-
-        {jobId && <Progress jobId={jobId} onFinish={finish} />}
-
-        <Card title="Профіль">
-          <form className="grid gap-4" onSubmit={saveProfile}>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div><Label htmlFor="dn">Ім'я</Label><Input id="dn" name="dn" defaultValue={db.me.displayName} maxLength={80} required /></div>
-              <div><Label htmlFor="un" hint="латиниця, цифри, _">Нікнейм</Label><Input id="un" name="un" defaultValue={db.me.username} pattern="[a-z0-9_]{3,32}" required /></div>
-            </div>
-            <div><Label htmlFor="bio" hint="до 300 символів">Про себе</Label><Textarea id="bio" name="bio" defaultValue={db.me.bio} maxLength={300} className="min-h-24" /></div>
-            <div className="flex gap-2">
-              <Button variant="primary" type="submit">Зберегти</Button>
-              <Button type="button" variant="ghost" onClick={async () => { await signOut(); window.location.assign("/"); }}>Вийти</Button>
-            </div>
-          </form>
-        </Card>
+        </div>
       </div>
     </div>
   );

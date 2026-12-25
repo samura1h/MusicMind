@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Download, FileText, Sparkles } from "lucide-react";
+import { Download, FileText, Headphones, Sparkles } from "lucide-react";
 import { albumsById, artistOf, useDb } from "@/api/db";
 import { download } from "@/api/client";
 import { PageHeader } from "@/components/AppShell";
 import { BarList, IndexMeter, TasteRadar } from "@/components/charts";
+import { ArtistPhoto } from "@/components/ArtistPhoto";
+import { useMyCovers } from "@/components/CoverFan";
 import { Waveform } from "@/components/Waveform";
 import { Recommendations } from "@/components/Recommendations";
 import { Avatar, Button, EmptyState, Select, useToast } from "@/components/ui";
@@ -29,6 +31,7 @@ export default function TastePage() {
   const db = useDb();
   const toast = useToast();
   const t = db.taste(db.me.id);
+  const covers = useMyCovers();
   const others = db.users.filter((u) => u.id !== db.me.id);
   const [cmp, setCmp] = useState("");
   const [allGenres, setAllGenres] = useState(false);
@@ -54,12 +57,14 @@ export default function TastePage() {
     <div>
       <PageHeader
         title="Мій смак"
+        covers={covers}
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Link to="/me/stats"><Button size="sm"><Headphones size={16} aria-hidden="true" /> Статистика</Button></Link>
             <Button size="sm" onClick={() => {
               exportCsv([["Альбом", "Артист", "Рік", "Оцінка"], ...myRatings.map((r) => {
                 const a = albumsById.get(r.albumId)!;
-                return [a.title, artistOf(a).name, String(a.year), decimal(r.score, 1)];
+                return [a.title, artistOf(a).name, a.year ? String(a.year) : "", decimal(r.score, 1)];
               })], "musicmind-ocinky.csv");
               toast("Експорт оцінок завантажено");
             }}><Download size={16} aria-hidden="true" /> Оцінки CSV</Button>
@@ -67,8 +72,9 @@ export default function TastePage() {
           </div>
         }
       >
-        Найбільше у вашому профілі — <span className="text-ink">{g1?.[0]}</span>
-        {g2 && <> і <span className="text-ink">{g2[0]}</span></>}. Смак {diversityWord(t.diversity)}.
+        {g1 ? <>Найбільше у вашому профілі — <span className="text-ink">{g1[0]}</span>
+        {g2 && <> і <span className="text-ink">{g2[0]}</span></>}. Смак {diversityWord(t.diversity)}.</>
+          : "Жанрів у профілі ще немає: оцініть ще кілька альбомів, і вони з'являться."}{" "}
         Профіль рахується з {count(t.ratingsCount, ["оцінки", "оцінок", "оцінок"])}
         {t.totalPlays > 0 && <> і {num(t.totalPlays)} прослуховувань</>}.
       </PageHeader>
@@ -136,9 +142,10 @@ export default function TastePage() {
           <h2 id="art" className="mb-5 text-lg font-semibold">Ваші артисти</h2>
           <ol className="space-y-2.5">
             {t.topArtists.slice(0, 6).map((a, i) => (
-              <li key={a.id} className="flex items-center gap-3 text-sm">
-                <span className="num w-4 text-right text-ink-3">{i + 1}</span>
-                <Link to={`/artist/${a.id}`} className="truncate hover:text-accent">{a.name}</Link>
+              <li key={a.id} className="flex items-center gap-3">
+                <span className="num w-4 text-right text-sm text-ink-3">{i + 1}</span>
+                <span className="w-11 shrink-0"><ArtistPhoto artist={a} /></span>
+                <Link to={`/artist/${a.id}`} className="truncate font-medium hover:text-accent">{a.name}</Link>
               </li>
             ))}
           </ol>
@@ -149,6 +156,7 @@ export default function TastePage() {
             {others
               .map((u) => ({ u, c: db.compat(db.me.id, u.id) }))
               .sort((a, b) => b.c.score - a.c.score)
+              .slice(0, 7)
               .map(({ u, c }) => (
                 <li key={u.id} className="flex items-center gap-3">
                   <Avatar user={u} size={30} />

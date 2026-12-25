@@ -128,7 +128,8 @@ async def test_country_chart_and_album_import(client):
 async def test_sign_in_with_spotify(client, jobs):
     respx.post("https://accounts.spotify.com/api/token").respond(
         json={"access_token": "AT", "refresh_token": "RT", "expires_in": 3600})
-    respx.get("https://api.spotify.com/v1/me").respond(json={"id": "sp-42", "display_name": "Anna K"})
+    respx.get("https://api.spotify.com/v1/me").respond(json={
+        "id": "sp-42", "display_name": "Anna K", "images": [{"url": "https://i/me.jpg", "width": 300}]})
     ids = []
     for _ in range(2):  # the second sign-in must reuse the account
         url = (await client.get(f"{API}/auth/spotify/authorize")).json()["url"]
@@ -138,6 +139,7 @@ async def test_sign_in_with_spotify(client, jobs):
         session = (await client.post(f"{API}/auth/refresh")).json()
         ids.append(session["user"]["id"])
         assert session["user"]["displayName"] == "Anna K"
+        assert session["user"]["avatarUrl"] == "https://i/me.jpg"
     assert ids[0] == ids[1]
 
 
@@ -174,14 +176,15 @@ async def test_recommendations_follow_what_the_user_listens_to(client, album, jo
     respx.get(f"{MB}/artist").respond(json={"artists": [{"score": 100, "tags": [{"name": "shoegaze", "count": 5}]}]})
     deezer = "https://api.deezer.com"
     respx.get(f"{deezer}/search/artist").respond(json={"data": [{"id": 1, "name": "Slowdive"}]})
-    respx.get(f"{deezer}/artist/1/related").respond(json={"data": [{"id": 2, "name": "Ride"}]})
+    respx.get(f"{deezer}/artist/1/related").respond(
+        json={"data": [{"id": 1, "name": "SlowdivE*"}, {"id": 2, "name": "Ride"}]})
     respx.get(f"{deezer}/artist/2/albums").respond(json={"data": [
         {"title": "Nowhere", "record_type": "album", "fans": 9, "cover_xl": "https://i/n.jpg"}]})
     async with Session() as db:
         await discovery.refresh(db, user["id"])
     items = (await client.get(f"{API}/recommendations", headers=user["headers"])).json()["items"]
     assert [(x["artist"], x["title"]) for x in items] == [("Ride", "Nowhere")]  # not the heard Souvlaki
-    assert items[0]["genre"] > 0.9 and items[0]["sim"] > 0.9
+    assert items[0]["genre"] > 0.9 and items[0]["sim"] > 0.8
 
 
 @respx.mock

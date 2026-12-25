@@ -11,7 +11,7 @@ from app.core.config import get_settings
 from app.core.db import Session
 from app.models import Album, ExternalAccount
 from app.repositories import ratings as ratings_repo
-from app.services import analytics, catalog, discovery, imports
+from app.services import analytics, catalog, discovery, imports, photos
 
 log = logging.getLogger("worker")
 
@@ -62,9 +62,16 @@ async def sync_recent_plays(ctx):
                 log.exception("recent plays of account %s", account_id)
 
 
+async def load_artist_photos(ctx):
+    async with Session() as db:
+        await photos.load_missing(db)
+
+
 class WorkerSettings:
     functions = [func(run_import, timeout=1800, max_tries=1), func(refresh_recommendations, timeout=1800),
-                 recompute_profile, refresh_stats, refresh_album]
-    cron_jobs = [cron(refresh_stats, minute=set(range(0, 60, 10))),
+                 # a kept result would block the same job id (taste:<user>) for an hour
+                 func(recompute_profile, keep_result=0), refresh_stats, refresh_album]
+    cron_jobs = [cron(load_artist_photos, second=30),  # every minute; costs one query when nothing is missing
+                 cron(refresh_stats, minute=set(range(0, 60, 10))),
                  cron(sync_recent_plays, minute=set(range(2, 60, 5))), cron(refresh_stale_albums, hour={3}, minute={0})]
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)

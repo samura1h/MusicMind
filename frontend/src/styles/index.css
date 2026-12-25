@@ -144,6 +144,17 @@
   }
 }
 
+/* Новий бал: коротке «клацання» числа */
+.score-pop {
+  animation: score-pop 220ms var(--ease-out);
+}
+
+@keyframes score-pop {
+  from {
+    transform: scale(1.12);
+  }
+}
+
 @keyframes page-in {
   from {
     opacity: 0;

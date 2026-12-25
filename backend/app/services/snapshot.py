@@ -23,6 +23,7 @@ from app.models import (
     User,
 )
 from app.repositories import catalog as repo
+from app.repositories import ratings as ratings_repo
 from app.services import serialize
 
 
@@ -38,6 +39,7 @@ async def build(db: AsyncSession, me: User | None) -> dict:
     similar = await repo.similar_of(db)
     tracks = await repo.tracks_of(db)
     ratings = list(await db.scalars(select(Rating).where(Rating.target_type == "album")))
+    values = await ratings_repo.score_values(db)
     scores = {(r.user_id, r.target_id): r.score for r in ratings}
     favorites: dict[str, list[str]] = {}
     for r in sorted(ratings, key=lambda r: (-r.score, -r.updated_at.timestamp())):
@@ -60,7 +62,8 @@ async def build(db: AsyncSession, me: User | None) -> dict:
                                .where(Listen.album_id.is_not(None)).group_by(Listen.user_id, Listen.album_id))
 
     integrations = {"lastfm": {"enabled": lastfm.enabled()}, "spotify": {"enabled": get_settings().spotify_ready}}
-    mine, following, liked, reports = None, [], [], []
+    mine, following, liked, reports, track_ratings = None, [], [], [], []
+    on_spotify: set[str] = set()  # shown to signed-in users only
     if me:
         mine = serialize.user(me, favorites.get(me.id)) | {"email": me.email}
         for account in await db.scalars(select(ExternalAccount).where(ExternalAccount.user_id == me.id)):
@@ -68,6 +71,10 @@ async def build(db: AsyncSession, me: User | None) -> dict:
                 "connected": True, "username": account.external_username,
                 "lastSync": account.last_sync_at.isoformat() if account.last_sync_at else None}
         following = list(await db.scalars(select(Follow.followee_id).where(Follow.follower_id == me.id)))
+        track_ratings = [{"id": r.id, "trackId": r.target_id, "score": r.score} for r in await db.scalars(
+            select(Rating).where(Rating.user_id == me.id, Rating.target_type == "track"))]
+        on_spotify = set(await db.scalars(select(ExternalAccount.user_id)
+                                          .where(ExternalAccount.provider == "spotify")))
         liked = list(await db.scalars(select(ReviewLike.review_id).where(ReviewLike.user_id == me.id)))
     if is_moderator(me):
         rows = await db.scalars(select(Report).order_by(Report.created_at.desc()))
@@ -80,10 +87,11 @@ async def build(db: AsyncSession, me: User | None) -> dict:
         "albums": [serialize.album(a, artists_by_album[a.id], album_tags.get(a.id, []), tracks.get(a.id, []))
                    for a in albums if a.id in artists_by_album],
         "artists": [serialize.artist(a, artist_tags.get(a.id, []), similar.get(a.id, [])) for a in artists],
-        "users": [serialize.user(u, favorites.get(u.id)) for u in users],
-        "ratings": [serialize.rating(r) for r in ratings],
+        "users": [serialize.user(u, favorites.get(u.id)) | {"spotify": u.id in on_spotify} for u in users],
+        "ratings": [serialize.rating(r) | {"value": values.get((r.user_id, r.target_id), r.score)} for r in ratings],
         "reviews": [serialize.review(r, scores.get((r.user_id, r.album_id), 0)) for r in reviews],
         "lists": [serialize.music_list(x, items.get(x.id, [])) for x in lists],
         "listens": [{"userId": u, "albumId": a, "plays": n} for u, a, n in listens],
-        "reports": reports, "following": following, "likedReviews": liked, "integrations": integrations,
+        "reports": reports, "following": following, "likedReviews": liked,
+        "trackRatings": track_ratings, "integrations": integrations,
     }

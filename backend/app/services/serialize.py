@@ -20,19 +20,20 @@ def album(a: Album, artists: list[Artist], tags: list[dict], tracks: list) -> di
             "year": a.release_year or 0, "primaryType": a.primary_type, "coverUrl": a.cover_url,
             "spotifyId": a.spotify_id,
             "palette": PALETTES[h % len(PALETTES)], "pattern": PATTERNS[h % len(PATTERNS)], "tags": tags,
-            "tracks": [{"position": i, "title": t.title} for i, t in enumerate(tracks, start=1)],
+            "tracks": [{"id": t.id, "position": i, "title": t.title} for i, t in enumerate(tracks, start=1)],
             "lastfmListeners": a.lastfm_listeners}
 
 
 def artist(a: Artist, tags: list[dict], similar: list[dict]) -> dict:
     return {"id": a.id, "mbid": a.mbid, "name": a.name, "country": a.country, "type": a.type,
-            "beginYear": a.begin_year, "tags": tags, "similar": similar,
+            "imageUrl": a.image_url or None, "beginYear": a.begin_year, "tags": tags, "similar": similar,
             "lastfmListeners": a.lastfm_listeners}
 
 
 def user(u: User, favorites: list[str] | None = None) -> dict:
     """Public profile: never includes email or password hash."""
-    return {"id": u.id, "username": u.username, "displayName": u.display_name, "bio": u.bio,
+    return {"id": u.id, "username": u.username, "displayName": u.display_name, "avatarUrl": u.avatar_url,
+            "top": {"albums": [], "songs": []} | (u.top or {}), "bio": u.bio,
             "role": u.role.value, "joined": u.created_at.date().isoformat(), "hue": _hash(u.id) % 360,
             "favorites": favorites or [], "blocked": u.is_blocked}
 

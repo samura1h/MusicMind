@@ -10,6 +10,7 @@ import ArtistPage from "@/pages/Artist";
 import SearchPage from "@/pages/Search";
 import ChartsPage from "@/pages/Charts";
 import TastePage from "@/pages/Taste";
+import StatsPage from "@/pages/Stats";
 import DiscoverPage from "@/pages/Discover";
 import ProfilePage from "@/pages/Profile";
 import ListPage from "@/pages/ListPage";
@@ -33,6 +34,7 @@ const router = createBrowserRouter([
       { path: "/u/:username", element: <ProfilePage /> },
       { path: "/list/:id", element: <ListPage /> },
       { path: "/me/taste", element: <TastePage /> },
+      { path: "/me/stats", element: <StatsPage /> },
       { path: "/me/discover", element: <DiscoverPage /> },
       { path: "/settings", element: <SettingsPage /> },
       { path: "/admin", element: <AdminPage /> },

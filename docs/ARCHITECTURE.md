@@ -48,7 +48,7 @@ MusicBrainz і Last.fm — безкоштовні й без обмежень д�
 | [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API) `musicbrainz.org/ws/2` | Не потрібен | Обов'язковий заголовок User-Agent з назвою застосунку і контактом ([джерело](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting)); ≈1 запит/с з однієї IP; відповідь 503 при перевищенні; `fmt=json` | Пошук і картки артистів, release group (альбомів), релізів, записів (треків); MBID як головний ідентифікатор; дати, тип релізу, країна, трекліст |
 | [Cover Art Archive](https://wiki.musicbrainz.org/Cover_Art_Archive/API) `coverartarchive.org` | Не потрібен | Окремих лімітів немає | Обкладинки 250/500 px за MBID release group |
 | [Last.fm](https://www.last.fm/api/intro) `ws.audioscrobbler.com/2.0` | Безкоштовний API key (реєстрація) | Некомерційне використання ([ToS](https://www.last.fm/api/tos)); помилка 29 = перевищення частоти; тримаємо ≤ 5 запитів/с; обов'язкове посилання «дані Last.fm» на сторінках | `artist.getInfo`, `artist.getTopTags`, `artist.getSimilar`, `album.getInfo`, `album.getTopTags`, `tag.getTopAlbums`, `user.getRecentTracks`, `user.getTopArtists/Albums` (імпорт історії за ніком Last.fm, без OAuth) |
-| [Spotify Web API](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide) | Client ID (безкоштовно) + OAuth Authorization Code з PKCE | Власник застосунку — Premium; до 5 користувачів; `/search` максимум 10 результатів; масові запити `/tracks`, `/albums` повернули в грудні 2026 ([changelog](https://developer.spotify.com/documentation/web-api/references/changes/december-2026)) | `/me/top/artists`, `/me/top/tracks`, `/me/player/recently-played` для імпорту смаку; посилання «Слухати в Spotify» за ISRC/назвою |
+| [Spotify Web API](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide) | Client ID (безкоштовно) + OAuth Authorization Code з PKCE | Власник застосунку — Premium; фото профілю стає аватаркою; до 5 користувачів; `/search` максимум 10 результатів; масові запити `/tracks`, `/albums` повернули в грудні 2026 ([changelog](https://developer.spotify.com/documentation/web-api/references/changes/december-2026)) | `/me/top/artists`, `/me/top/tracks`, `/me/player/recently-played` для імпорту смаку; посилання «Слухати в Spotify» за ISRC/назвою |
 
 ### Рішення щодо Spotify «безкоштовно»
 
@@ -169,7 +169,7 @@ PostgreSQL, 22 таблиці у 4 групах. Ключ кожного муз�
 
 ## 5. Алгоритми і математична модель
 
-Математична модель — це те, що оцінюється в критерії на 50 балів ("якість та коректність побудованої математичної моделі"), тому в системі шість формул, кожна з яких реально використовується в коді й видна користувачу на екрані. Формули нумеруємо в межах розділу 2 записки, як вимагає методичка.
+Математична модель — це те, що оцінюється в критерії на 50 балів ("якість та коректність побудованої математичної моделі"), тому в системі вісім формул, кожна з яких реально використовується в коді й видна користувачу на екрані. Формули нумеруємо в межах розділу 2 записки, як вимагає методичка.
 
 ### 5.1. Зважений рейтинг альбому (Bayesian average)
 
@@ -237,11 +237,25 @@ S_{u,v} = 0.6 \cdot \frac{T_u \cdot T_v}{\|T_u\| \, \|T_v\|} + 0.4 \cdot \frac{1
 R_{u,a} = 0.5 \cdot \cos(T_u, W_a) + 0.3 \cdot Sim_{u,a} + 0.2 \cdot \frac{WR_a}{5} \qquad (2.7)
 ```
 
-де R (оцінка рекомендації) — за нею сортуємо кандидатів; cos(T, W) (жанрова схожість) — косинусна подібність профілю користувача і тегів альбому; Sim (схожість артиста) — максимальний коефіцієнт match з `artist.getSimilar` Last.fm між артистом альбому та 10 улюбленими артистами користувача; WR (зважений рейтинг) — з формули (2.1).
+де R (оцінка рекомендації) — за нею сортуємо кандидатів; cos(T, W) (жанрова схожість) — косинусна подібність профілю користувача і тегів альбому, де кожен жанр g в обох векторах помножено на рідкісність ln(1 + N / n_g) (N — кількість альбомів із жанрами, n_g — альбомів із жанром g), щоб загальні жанри на кшталт "rock" не робили поради однаковими для всіх; Sim (схожість артиста) = 1 − ∏(1 − match_f · w_f / w_max) за 10 улюбленими артистами f користувача, де match_f — схожість артиста альбому на f (Deezer), w_f — вага улюбленого артиста (сума оцінок і логарифмів прослуховувань його альбомів); WR (зважений рейтинг) — з формули (2.1).
 
 Кандидати: топ-альбоми Last.fm за 5 улюбленими жанрами (`tag.getTopAlbums`) + альбоми схожих артистів. Альбоми, які користувач уже оцінив, виключаються. У видачі не більше 2 альбомів одного артиста — щоб рекомендації не були однотипні.
 
-### 5.8. Основні алгоритми обробки даних
+### 5.8. Бал альбому з урахуванням пісень
+
+Крім альбому загалом, користувач може оцінити окремі пісні. Що більшу частину альбому оцінено, то сильніше пісні впливають на бал. Пісні без оцінки не враховуються.
+
+```latex
+s^{*}_{u,a} = s_{u,a} + \lambda \cdot \frac{k_{u,a}}{n_a} \cdot (\bar{t}_{u,a} - s_{u,a}) \qquad (2.8)
+```
+
+Якщо користувач не оцінив альбом, але оцінив щонайменше 80 % його пісень, система сама ставить альбому оцінку: середню пісень, округлену до 0,5 (`score_from_tracks`). Власну оцінку це правило ніколи не перезаписує.
+
+де s* (бал альбому) — значення, яке замість s підставляється у формули (2.1), (2.2), (2.6); s (оцінка) — оцінка, яку користувач поставив альбому загалом; k — скільки пісень альбому він оцінив; n — скільки пісень в альбомі; t̄ — середня його оцінок пісень; λ (вага пісень) = 0.5.
+
+Якщо не оцінено жодної пісні, k = 0 і s* = s. Якщо оцінено всі, бал дорівнює середньому між оцінкою альбому і середньою пісень. Приклад: альбом 4,0, оцінено 3 пісні з 12, усі на 5,0: s* = 4 + 0.5 · 3/12 · (5 − 4) = 4,125. Якщо альбом загалом не оцінено, самі пісні балу не створюють.
+
+### 5.9. Основні алгоритми обробки даних
 
 **А1. Пошук і "підтягування" альбому (lazy ingest):**
 
@@ -274,13 +288,16 @@ R_{u,a} = 0.5 \cdot \cos(T_u, W_a) + 0.3 \cdot Sim_{u,a} + 0.2 \cdot \frac{WR_a}
 | auth | `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me` | Г / К | Реєстрація, вхід, оновлення токена |
 | catalog | `GET /search?q=&type=album\|artist\|track` | Г | Пошук (алгоритм А1) |
 | catalog | `GET /albums/{id}`, `GET /albums/mbid/{mbid}`, `GET /albums/{id}/tracks` | Г | Сторінка альбому + статистика оцінок |
+| catalog | `POST /albums/{id}/tracks` | К | Довантажити список пісень зі Spotify, а якщо там немає — з Deezer (один раз на альбом) |
 | catalog | `GET /artists/{id}`, `GET /artists/{id}/albums`, `GET /artists/{id}/similar` | Г | Сторінка артиста |
 | catalog | `GET /charts?period=all\|year\|month&genre=&year=` | Г | Чарт за зваженим рейтингом (2.1) |
+| integrations | `POST /integrations/spotify/history` | К | Прослуховування з файлів експорту Spotify (частинами до 2000): API віддає лише останні 50 треків |
+| users | `PUT /users/me/top` | К | Топ 5 альбомів і пісень для картки профілю; картку малює браузер і зберігає як PNG |
 | ratings | `PUT /ratings` (target\_type, target\_id, score), `DELETE /ratings/{id}`, `GET /users/{username}/ratings` | К / Г | Оцінити, змінити, видалити |
 | reviews | `GET /albums/{id}/reviews?sort=popular\|new`, `POST /reviews`, `PATCH /reviews/{id}`, `DELETE /reviews/{id}`, `POST /reviews/{id}/like`, `POST /reviews/{id}/report` | Г / К | Рецензії, лайки, скарги |
 | lists | `GET /lists/{id}`, `POST /lists`, `PATCH /lists/{id}`, `PUT /lists/{id}/items` (порядок), `DELETE /lists/{id}` | Г / К | Списки та топи |
 | users | `GET /users/{username}`, `PATCH /users/me`, `POST /users/{username}/follow`, `DELETE /users/{username}/follow`, `GET /feed` | Г / К | Профіль, підписки, стрічка |
-| analytics | `GET /analytics/me/profile`, `GET /analytics/me/stats?year=`, `GET /analytics/compatibility/{username}`, `GET /recommendations` | К | Профіль смаку, статистика, сумісність, рекомендації |
+| analytics | `GET /analytics/me/profile`, `GET /analytics/me/stats?year=`, `GET /analytics/me/listening?period=day\|week\|month\|year\|all&tz=&day=`, `GET /analytics/compatibility/{username}`, `GET /recommendations` | К | Профіль смаку, статистика, сумісність, рекомендації |
 | reports | `GET /analytics/me/report?year=&format=pdf\|csv` | К | Звіт "Мій музичний рік" (звітна форма) |
 | integrations | `POST /integrations/lastfm` (username), `GET /integrations/spotify/authorize`, `GET /integrations/spotify/callback`, `POST /integrations/{provider}/import`, `GET /import-jobs/{id}`, `DELETE /integrations/{provider}` | К | Підключення і імпорт |
 | admin | `GET /admin/reports`, `PATCH /admin/reports/{id}`, `PATCH /admin/reviews/{id}/hide`, `PATCH /admin/users/{id}/block`, `GET /admin/stats`, `GET /admin/api-health` | М | Модерація, статистика, стан API |
@@ -318,12 +335,13 @@ R_{u,a} = 0.5 \cdot \cos(T_u, W_a) + 0.3 \cdot Sim_{u,a} + 0.2 \cdot \frac{WR_a}
 
 | Екран | Шлях | Зміст |
 | --- | --- | --- |
-| Головна | `/` | Гість: популярне цього тижня, свіжі рецензії, кнопка реєстрації. Користувач: стрічка друзів, рекомендації, «продовжи оцінювати» (альбоми з історії без оцінки) |
+| Головна | `/` | Гість: популярне цього тижня, свіжі рецензії, кнопка реєстрації. Користувач: стрічка друзів, рекомендації, підхід з 10 прослуханих альбомів (альбом загалом і кожна пісня), у кінці екран «Це все!». Оцінки пісень бачить лише автор; на бал альбому вони впливають за формулою (2.8) |
 | Пошук | `/search?q=` | Вкладки Альбоми / Артисти / Треки, фільтр за роком і типом, пошук під час вводу (debounce 300 мс) |
 | Альбом | `/album/:id` | Велика обкладинка з розмитим фоном у її кольорах, ScoreRing, гістограма оцінок, жанри, RatingInput, треклист з оцінками треків, рецензії, «Слухати в Spotify», атрибуція джерел |
 | Артист | `/artist/:id` | Дискографія по роках з рейтингами, схожі артисти, теги, слухачі Last.fm |
 | Чарти | `/charts` | Фільтри: період, жанр, рік; нумерований список за формулою (2.1) |
 | Профіль | `/u/:username` | Аватар, топ-4 альбоми, останні оцінки, списки, підписники, блок «Збіг смаку з вами: 84%» |
+| Статистика | `/me/stats` | Час прослуховування (за довжиною треків, `listens.duration_ms`), графіки за днями/місяцями, годинами й днями тижня, топ треків, артистів і альбомів, жанри за часом |
 | Мій смак | `/me/taste` | TasteRadar, різноманітність (2.4), мейнстримність (2.5), розподіл оцінок, десятиліття, активність по місяцях, топ артистів; кнопка звіту PDF/CSV |
 | Рекомендації | `/me/discover` | Картки з поясненням «бо ви високо оцінили X» / «бо ви слухаєте shoegaze», кнопки «Не цікаво» / «Хочу послухати» |
 | Список | `/list/:id`, `/lists/new` | Перетягування для порядку (dnd-kit), нотатки до пунктів |
@@ -341,7 +359,7 @@ R_{u,a} = 0.5 \cdot \cos(T_u, W_a) + 0.3 \cdot Sim_{u,a} + 0.2 \cdot \frac{WR_a}
 
 | Вид | Інструмент | Що перевіряємо | Ціль |
 | --- | --- | --- | --- |
-| Модульне (бекенд) | pytest | Формули (2.1)–(2.7) на ручно порахованих прикладах; обмежувач частоти; валідація оцінки | покриття services ≥ 80% |
+| Модульне (бекенд) | pytest | Формули (2.1)–(2.8) на ручно порахованих прикладах; обмежувач частоти; валідація оцінки | покриття services ≥ 80% |
 | Інтеграційне (API) | pytest + httpx + тестова PostgreSQL | Усі маршрути: коди відповідей, права доступу ролей, реакція на падіння MusicBrainz (503) | усі ендпоінти |
 | Модульне (фронтенд) | Vitest + Testing Library | RatingInput, ScoreRing, форми з валідацією | ключові компоненти |
 | E2E | Playwright | 5 сценаріїв: реєстрація → пошук → оцінка → рецензія; імпорт Last.fm; створення списку; модерація скарги; гість не може оцінити | всі проходять |
@@ -455,7 +473,7 @@ R_{u,a} = 0.5 \cdot \cos(T_u, W_a) + 0.3 \cdot Sim_{u,a} + 0.2 \cdot \frac{WR_a}
 
 ## Правила коду
 - Шари бекенду: api/v1 (роутери, без логіки) -> services (вся логіка і формули) -> repositories (лише БД). integrations/ — лише HTTP до зовнішніх API.
-- Формули (2.1)-(2.7) — чисті функції в services/math_model.py з docstring, що називає номер формули; кожна має unit-тест з ручним прикладом.
+- Формули (2.1)-(2.8) — чисті функції в services/math_model.py з docstring, що називає номер формули; кожна має unit-тест з ручним прикладом.
 - MusicBrainz: User-Agent з env MB_USER_AGENT, не більше 1 запиту/с (токен-бакет у Redis, спільний для backend і worker), fmt=json.
 - Last.fm: ≤ 5 запитів/с, помилка 29 = чекати і повторити. Spotify вимикається SPOTIFY_ENABLED=false.
 - Усі зовнішні запити: таймаут 10 с, 3 повтори з експоненційною паузою, кеш у Redis, запис у api_request_log.

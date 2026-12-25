@@ -56,6 +56,8 @@ class User(Base):
     display_name: Mapped[str] = mapped_column(String(80))
     avatar_url: Mapped[str | None]
     bio: Mapped[str] = mapped_column(String(300), default="")
+    # {"albums": [album id], "songs": [{id, title, artist, coverUrl}]}, at most five of each
+    top: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     role: Mapped[Role] = mapped_column(Enum(Role, name="role"), default=Role.user)
     is_blocked: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = created()
@@ -254,6 +256,7 @@ class Listen(Base):
     track_title: Mapped[str] = mapped_column(String(500))
     played_at: Mapped[datetime]
     source: Mapped[str] = mapped_column(String(16))
+    duration_ms: Mapped[int | None]  # length of the track; Last.fm does not send it
 
 
 class TasteProfile(Base):

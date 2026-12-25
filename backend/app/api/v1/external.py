@@ -1,7 +1,6 @@
 """Country charts, online search, one-click import and the user's Spotify library."""
 
 import asyncio
-import re
 from typing import Literal
 
 from fastapi import APIRouter, Query
@@ -13,7 +12,7 @@ from app.core.errors import AppError, not_found
 from app.integrations import apple, spotify
 from app.models import Album, AlbumArtist, ExternalAccount
 from app.repositories import catalog as repo
-from app.services import discovery, external, imports
+from app.services import discovery, external, imports, tracklist
 
 router = APIRouter(tags=["external"])
 COUNTRY = r"^[a-z]{2}$"
@@ -118,11 +117,21 @@ async def resolve_spotify(album_id: str, me: CurrentUser, db: DB):
         raise not_found("Альбом не знайдено")
     performers = (await repo.artists_of(db, [album.id])).get(album.id)
     if not album.spotify_id and performers:
-        title = re.sub(r"\s*[(\[].*?[)\]]|\s+- (Single|EP)$", "", album.title)
+        title = tracklist.clean_title(album.title)
         token = await discovery.user_token(db, me.id)
         album.spotify_id = await discovery.find_spotify_id(token, performers[0].name, title)
         await db.commit()
     return {"spotifyId": album.spotify_id}
+
+
+@router.post("/albums/{album_id}/tracks")
+async def load_tracks(album_id: str, me: CurrentUser, db: DB):
+    """The track list, fetched from Spotify or Deezer the first time it is needed."""
+    album = await db.get(Album, album_id)
+    if album is None:
+        raise not_found("Альбом не знайдено")
+    return [{"id": t.id, "position": n, "title": t.title}
+            for n, t in enumerate(await tracklist.ensure(db, album, me.id), start=1)]
 
 
 def _cards(albums: list[dict]) -> list[dict]:

@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Query
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from app.core.deps import DB
 from app.core.errors import not_found
@@ -43,10 +43,10 @@ async def _album_page(db: DB, album: Album) -> dict:
 async def search(db: DB, q: str = Query(min_length=1, max_length=100),
                  type: Literal["album", "artist", "track"] = "album"):
     if type == "artist":
-        rows = await db.scalars(select(Artist).where(Artist.name.ilike(f"%{q}%")).limit(20))
+        rows = await db.scalars(select(Artist).where(Artist.name.icontains(q, autoescape=True)).limit(20))
         return {"results": [{"id": a.id, "name": a.name} for a in rows], "remote": [], "warning": None}
     if type == "track":
-        rows = await db.scalars(select(Track).where(Track.title.ilike(f"%{q}%")).limit(20))
+        rows = await db.scalars(select(Track).where(Track.title.icontains(q, autoescape=True)).limit(20))
         return {"results": [{"id": t.id, "title": t.title, "albumId": t.album_id} for t in rows],
                 "remote": [], "warning": None}
     local, remote, warning = await catalog.search(db, q.strip())
@@ -103,17 +103,22 @@ async def charts(db: DB, period: Literal["all", "year", "month"] = "all", genre:
     where = [Rating.target_type == "album"]
     if period != "all":
         where.append(Rating.updated_at >= datetime.now(UTC) - timedelta(days=365 if period == "year" else 30))
-    votes, avg = func.count(Rating.id), func.avg(Rating.score)
-    global_avg = float(await db.scalar(select(func.coalesce(avg, 0)).where(*where)))
-    weighted = (func.sum(Rating.score) + mm.MIN_VOTES * global_avg) / (votes + mm.MIN_VOTES)
-    stmt = (select(Album, votes, avg, weighted).join(Rating, Rating.target_id == Album.id).where(*where)
-            .group_by(Album.id).order_by(weighted.desc(), votes.desc(), Album.title))
+    values = await ratings_repo.score_values(db)
+    scores: dict[str, list[float]] = {}
+    for user_id, album_id in await db.execute(select(Rating.user_id, Rating.target_id).where(*where)):
+        scores.setdefault(album_id, []).append(values[user_id, album_id])
+    global_avg = mm.mean(v for own in scores.values() for v in own)
+    stmt = select(Album).where(Album.id.in_(scores))
     if genre:
         stmt = stmt.where(Album.id.in_(select(AlbumTag.album_id).join(Tag)
                                        .where(Tag.name == genre.lower(), AlbumTag.weight >= 50)))
     if year:
         stmt = stmt.where(Album.release_year == year)
-    rows = (await db.execute(stmt.offset((page - 1) * size).limit(size))).all()
+    rows = []
+    for album in await db.scalars(stmt):
+        own = scores[album.id]
+        rows.append((album, len(own), mm.mean(own), mm.weighted_rating(mm.mean(own), len(own), global_avg)))
+    rows.sort(key=lambda r: (-r[3], -r[1], r[0].title))
+    rows = rows[(page - 1) * size:page * size]
     albums = await album_payloads(db, [r[0] for r in rows])
-    return [{"album": a, "count": r[1], "avg": float(r[2]), "weighted": float(r[3])}
-            for a, r in zip(albums, rows, strict=True)]
+    return [{"album": a, "count": r[1], "avg": r[2], "weighted": r[3]} for a, r in zip(albums, rows, strict=True)]

@@ -4,6 +4,7 @@ from sqlalchemy import func, select
 from app.core.deps import DB, Writer
 from app.core.errors import forbidden, not_found
 from app.models import Album, Rating, Track, User
+from app.repositories import ratings as ratings_repo
 from app.schemas import RatingIn
 from app.services import serialize
 from app.workers import queue
@@ -20,7 +21,8 @@ async def after_rating(user_id: str) -> None:
 @router.put("/ratings")
 async def put_rating(data: RatingIn, user: Writer, db: DB):
     target = Album if data.target_type == "album" else Track
-    if await db.get(target, data.target_id) is None:
+    subject = await db.get(target, data.target_id)
+    if subject is None:
         raise not_found("Такого об'єкта немає")
     rating = await db.scalar(select(Rating).where(
         Rating.user_id == user.id, Rating.target_type == data.target_type, Rating.target_id == data.target_id))
@@ -29,6 +31,9 @@ async def put_rating(data: RatingIn, user: Writer, db: DB):
         db.add(rating)
     rating.score = data.score
     rating.updated_at = func.now()
+    if isinstance(subject, Track):
+        await db.flush()
+        await ratings_repo.rate_by_tracks(db, user.id, subject.album_id)
     await db.commit()
     await db.refresh(rating)
     await after_rating(user.id)

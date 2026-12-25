@@ -13,6 +13,7 @@ FastAPI + PostgreSQL + Redis + ARQ, React + TypeScript + Vite.
 
 Демо-акаунти (пароль `SEED_PASSWORD`, типово `musicmind-demo`):
 `sofia@example.com` (адмін), `marta@example.com` (модератор), `oleh@example.com`, `ihor@example.com`.
+10 тестових слухачів з аватарками й оцінками (`anna`, `dmytro`, `olena`, `taras`, `yulia`, `maksym`, `iryna`, `bohdan`, `katya`, `artem`, усі `@example.com`, той самий пароль) додає `docker compose exec backend python -m app.testers`.
 Не відкривайте сайт назовні з типовим паролем: змініть `SEED_PASSWORD` до першого запуску.
 
 ## Ключі зовнішніх API

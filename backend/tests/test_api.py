@@ -4,7 +4,7 @@ from sqlalchemy import select
 
 from app.core.db import Session
 from app.core.rate_limiter import acquire_slot, hit
-from app.models import Artist, Listen, Role, User
+from app.models import Artist, ExternalAccount, Listen, Role, User
 from tests.conftest import make_client, sign_up
 
 API = "/api/v1"
@@ -142,13 +142,26 @@ async def test_friends_activity_shows_the_latest_real_play(client):
         db.add(artist)
         await db.flush()
         friend_id = await db.scalar(select(User.id).where(User.username == "boris"))
-        for track, hour, source in (("Old", 1, "spotify"), ("New", 2, "spotify"), ("Favourite", 3, "spotify_top")):
+        for track, hour, source in (("Old", 1, "spotify"), ("New", 2, "spotify"), ("Favourite", 3, "spotify_top"),
+                                    ("Manual", 4, "manual")):
             db.add(Listen(user_id=friend_id, artist_id=artist.id, track_title=track, source=source,
                           played_at=datetime(2026, 1, 1, hour, tzinfo=UTC)))
         await db.commit()
     assert (await client.get(f"{API}/activity/friends")).status_code == 401
     assert (await client.get(f"{API}/activity/friends", headers=me["headers"])).json() == []
     await client.post(f"{API}/users/boris/follow", headers=me["headers"])
+    # without a connected Spotify the friend is neither listed nor suggested
+    assert (await client.get(f"{API}/activity/friends", headers=me["headers"])).json() == []
+    async with Session() as db:
+        db.add(ExternalAccount(user_id=friend_id, provider="spotify", external_username="boris"))
+        await db.commit()
+
+    async def on_spotify(**kwargs) -> dict:
+        users = (await client.get(f"{API}/snapshot", **kwargs)).json()["users"]
+        return {u["username"]: u["spotify"] for u in users}
+
+    assert await on_spotify(headers=me["headers"]) == {"anna": False, "boris": True}
+    assert await on_spotify() == {"anna": False, "boris": False}
     rows = (await client.get(f"{API}/activity/friends", headers=me["headers"])).json()
     assert [(r["userId"], r["track"], r["artist"]) for r in rows] == [(friend_id, "New", "Band")]
     assert friend

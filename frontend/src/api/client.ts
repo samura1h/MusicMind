@@ -14,7 +14,10 @@ export const setToken = (token: string | null) => { accessToken = token; };
 
 /** Один спільний запит на оновлення: refresh-токен одноразовий. */
 export function refreshSession(): Promise<boolean> {
-  refreshing ??= fetch(`${BASE}/auth/refresh`, { method: "POST" })
+  // Замок спільний для всіх вкладок: інакше друга надішле вже використаний токен і вийде з акаунта
+  const request = () => fetch(`${BASE}/auth/refresh`, { method: "POST" });
+  const locked = async () => (navigator.locks ? await navigator.locks.request("mm-refresh", request) : await request());
+  refreshing ??= locked()
     .then(async (r) => {
       accessToken = r.ok ? (await r.json()).access_token : null;
       return r.ok;

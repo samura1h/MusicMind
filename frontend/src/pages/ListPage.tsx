@@ -3,6 +3,8 @@ import { ArrowDown, ArrowUp, Trash2, X } from "lucide-react";
 import { api } from "@/api/client";
 import { albumsById, useDb, usersById } from "@/api/db";
 import { useApp } from "@/store/app";
+import { Backdrop } from "@/components/Backdrop";
+import { CoverFan } from "@/components/CoverFan";
 import { AlbumRow } from "@/components/cards";
 import { Avatar, Button, ScoreBadge } from "@/components/ui";
 import { count } from "@/lib/format";
@@ -33,14 +35,20 @@ export default function ListPage() {
   };
 
   return (
-    <div className="max-w-3xl">
+    <div>
+      {items[0] && <Backdrop album={albumsById.get(items[0].albumId)!} page />}
+      <div className="flex items-center justify-between gap-8">
+      <div className="min-w-0">
       <p className="text-sm text-ink-2">Список · {count(items.length, ["альбом", "альбоми", "альбомів"])}{list.ranked ? " · за місцями" : ""}</p>
-      <h1 className="mt-1 text-3xl font-semibold md:text-4xl">{list.title}</h1>
+      <h1 className="mt-1 text-3xl font-semibold md:text-5xl md:leading-[1.05]">{list.title}</h1>
       <Link to={`/u/${owner.username}`} className="mt-3 inline-flex items-center gap-2 text-ink-2 hover:text-ink">
         <Avatar user={owner} size={24} /> {owner.displayName}
       </Link>
       {list.description && <p className="mt-4 text-ink-2">{list.description}</p>}
       {mine && <div className="mt-4"><Button size="sm" variant="ghost" onClick={remove}><Trash2 size={15} /> Видалити список</Button></div>}
+      </div>
+      <CoverFan albums={items.map((it) => albumsById.get(it.albumId)!)} />
+      </div>
       <ol className="mt-8 divide-y divide-line">
         {items.map((it, i) => (
           <li key={it.albumId}>

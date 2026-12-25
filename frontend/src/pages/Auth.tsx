@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Logo } from "@/components/AppShell";
+import { Cover } from "@/components/Cover";
 import { Button, Input, Label } from "@/components/ui";
 import { useApp } from "@/store/app";
 import { api } from "@/api/client";
@@ -19,6 +20,8 @@ export default function AuthPage({ mode }: { mode: "login" | "register" }) {
       setError((e as Error).message);
     }
   };
+  const albums = useApp((s) => s.data?.albums);
+  const covers = (albums ?? []).filter((a) => a.coverUrl).slice(0, 35);
   const isLogin = mode === "login";
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
@@ -41,10 +44,11 @@ export default function AuthPage({ mode }: { mode: "login" | "register" }) {
   };
 
   return (
-    <div className="grid min-h-dvh place-items-center px-4 py-10">
+    <div className="grid min-h-dvh lg:grid-cols-[minmax(480px,1fr)_1.2fr]">
+      <div className="grid place-items-center px-4 py-10">
       <div className="w-full max-w-sm">
         <Logo />
-        <h1 className="mt-10 text-3xl font-semibold">{isLogin ? "З поверненням" : "Створіть акаунт"}</h1>
+        <h1 className="mt-10 text-4xl font-semibold">{isLogin ? "З поверненням" : "Створіть акаунт"}</h1>
         <p className="mt-2 text-ink-2">{isLogin ? "Ваші оцінки й профіль смаку чекають." : "Оцінюйте альбоми й дізнайтеся, з чого складається ваш смак."}</p>
         <Button className="mt-8 h-11 w-full" onClick={withSpotify} disabled={!spotify}>{isLogin ? "Увійти через Spotify" : "Зареєструватися через Spotify"}</Button>
         {!spotify && <p className="mt-2 text-sm text-ink-3">Запрацює, коли власник сайту додасть ключ Spotify.</p>}
@@ -59,6 +63,14 @@ export default function AuthPage({ mode }: { mode: "login" | "register" }) {
         <p className="mt-6 text-sm text-ink-2">
           {isLogin ? <>Ще немає акаунта? <Link to="/register" className="text-accent hover:underline">Зареєструватися</Link></> : <>Уже маєте акаунт? <Link to="/login" className="text-accent hover:underline">Увійти</Link></>}
         </p>
+      </div>
+      </div>
+      {/* Стіна обкладинок з каталогу */}
+      <div aria-hidden="true" className="sticky top-0 hidden h-dvh overflow-hidden border-l border-line lg:block">
+        <div className="absolute left-1/2 top-1/2 grid w-[125%] -translate-x-1/2 -translate-y-1/2 -rotate-6 grid-cols-5 gap-4">
+          {covers.map((a) => <Cover key={a.id} album={a} priority />)}
+        </div>
+        <div className="absolute inset-0 bg-gradient-to-r from-ground via-ground/40 to-ground/20" />
       </div>
     </div>
   );
