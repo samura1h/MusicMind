@@ -49,5 +49,22 @@ services:
     depends_on:
       backend: { condition: service_healthy }
 
+  backup:
+    image: postgres:16-alpine
+    entrypoint: ["sh", "/backup.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: musicmind
+      PGPASSWORD: ${POSTGRES_PASSWORD:-musicmind}
+      PGDATABASE: musicmind
+      KEEP: 7
+    volumes:
+      - ./backup/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    init: true
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+
 volumes:
   pgdata:
