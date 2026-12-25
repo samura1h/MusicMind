@@ -1,4 +1,4 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 from sqlalchemy import select
 
 from app.core.deps import DB, CurrentUser, OptionalUser, Writer
@@ -23,7 +23,7 @@ async def _user(db: DB, username: str) -> User:
 @router.get("/snapshot")
 async def get_snapshot(db: DB, user: OptionalUser):
     """All data the SPA needs for rendering."""
-    return await snapshot.build(db, user)
+    return Response(await snapshot.build(db, user), media_type="application/json")
 
 
 @router.patch("/users/me")

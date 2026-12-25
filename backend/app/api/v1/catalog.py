@@ -1,9 +1,11 @@
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Response
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
+from app.core.cache import unchanged
 from app.core.deps import DB, OptionalUser
 from app.core.errors import not_found
 from app.models import Album, AlbumArtist, AlbumTag, Artist, ArtistTag, Rating, RatingHistory, Tag, Track
@@ -117,10 +119,16 @@ async def artist_similar(artist_id: str, db: DB):
 async def charts(db: DB, period: Literal["all", "year", "month"] = "all", genre: str | None = None,
                  year: int | None = None, page: int = Query(1, ge=1), size: int = Query(20, ge=1, le=50)):
     """Chart by the weighted rating, formula (2.1)."""
+    key = ("chart", period, genre, year, page, size, datetime.now(UTC).date())
+    return Response(await unchanged(db, key, lambda: _chart(db, period, genre, year, page, size)),
+                    media_type="application/json")
+
+
+async def _chart(db: DB, period: str, genre: str | None, year: int | None, page: int, size: int) -> bytes:
     where = []
     if period != "all":
         where.append(Rating.updated_at >= datetime.now(UTC) - timedelta(days=365 if period == "year" else 30))
-    values = await ratings_repo.score_values(db)
+    values = await ratings_repo.all_values(db)
     scores: dict[str, list[float]] = {}
     for user_id, album_id in await db.execute(
             ratings_repo.shown_ratings(Rating.user_id, Rating.target_id).where(*where)):
@@ -139,4 +147,5 @@ async def charts(db: DB, period: Literal["all", "year", "month"] = "all", genre:
     rows.sort(key=lambda r: (-r[3], -r[1], r[0].title))
     rows = rows[(page - 1) * size:page * size]
     albums = await album_payloads(db, [r[0] for r in rows])
-    return [{"album": a, "count": r[1], "avg": r[2], "weighted": r[3]} for a, r in zip(albums, rows, strict=True)]
+    return JSONResponse([{"album": a, "count": r[1], "avg": r[2], "weighted": r[3]}
+                         for a, r in zip(albums, rows, strict=True)]).body

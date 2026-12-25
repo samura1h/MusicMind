@@ -12,4 +12,5 @@
 ## Команди
 - docker compose up -d --build            # сайт на http://127.0.0.1:8080
 - backend:  .venv/Scripts/python -m pytest ; .venv/Scripts/python -m ruff check .
-- frontend: npm run dev ; npm run build ; npx playwright test
+- frontend: npm run dev ; npm run build
+- e2e:      docker compose -f docker-compose.e2e.yml up -d --build --wait ; cd frontend ; npx playwright test   # окремий сайт на 8090

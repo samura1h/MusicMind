@@ -2,6 +2,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cache import unchanged
 from app.models import Album, Listen, Rating, Track
 from app.services import math_model as mm
 
@@ -28,6 +29,11 @@ async def score_values(db: AsyncSession, user_id: str | None = None) -> dict[tup
         rated, mean = by_album.get((u, a), (0, 0.0))
         values[u, a] = mm.album_score(score, rated, sizes.get(a, 0), mean)
     return values
+
+
+async def all_values(db: AsyncSession) -> dict[tuple[str, str], float]:
+    """score_values of everybody, counted again only after the database has changed."""
+    return await unchanged(db, ("score_values",), lambda: score_values(db))
 
 
 async def album_scores(db: AsyncSession, user_id: str) -> dict[str, float]:
@@ -67,7 +73,7 @@ async def stats(db: AsyncSession, album_id: str) -> dict:
     distribution = [0] * 10
     for score, count in rows:
         distribution[round(score * 2) - 1] = count
-    values = await score_values(db)
+    values = await all_values(db)
     return {"avg": mm.mean(v for (_, album), v in values.items() if album == album_id), "count": sum(distribution),
             "distribution": distribution, "global_avg": mm.mean(values.values())}
 
