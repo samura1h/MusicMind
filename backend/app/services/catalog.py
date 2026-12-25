@@ -10,8 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError, not_found
 from app.integrations import coverart, lastfm, musicbrainz
 from app.integrations.base import ProviderError
-from app.models import Album, AlbumArtist, AlbumTag, Artist, ArtistTag, SimilarArtist, Track
+from app.models import Album, AlbumArtist, AlbumTag, Artist, ArtistTag, Rating, SimilarArtist, Track
 from app.repositories import catalog as repo
+from app.services import editions
 
 log = logging.getLogger("catalog")
 STALE_AFTER = timedelta(days=30)
@@ -118,7 +119,7 @@ async def ingest_album(db: AsyncSession, mbid: str, existing: Album | None = Non
         raise AppError(422, "bad_mbid", "Некоректний ідентифікатор MusicBrainz")
     album = existing or await repo.album_by_mbid(db, mbid)
     if album and not existing and album.fetched_at and datetime.now(UTC) - album.fetched_at < STALE_AFTER:
-        return album
+        return await editions.root(db, album)
     try:
         group = await musicbrainz.release_group(mbid)
     except ProviderError as exc:
@@ -165,13 +166,24 @@ async def ingest_album(db: AsyncSession, mbid: str, existing: Album | None = Non
         await repo.set_tags(db, AlbumTag, "album_id", album.id, tags)
 
     if release:
-        await db.execute(delete(Track).where(Track.album_id == album.id))
+        # ratings point at track ids, so known tracks are updated in place, not created again
+        old: dict[str, list[Track]] = {}
+        for track in await db.scalars(select(Track).where(Track.album_id == album.id)):
+            old.setdefault(track.title.lower(), []).append(track)
         for medium in release.get("media", []):
             for track in medium.get("tracks", []):
-                db.add(Track(album_id=album.id, mbid=(track.get("recording") or {}).get("id"),
-                             title=track["title"][:500], position=track.get("position", 1),
-                             disc_number=medium.get("position", 1), length_ms=track.get("length")))
+                title = track["title"][:500]
+                same = old.get(title.lower())
+                row = same.pop(0) if same else Track(album_id=album.id, title=title)
+                row.mbid = (track.get("recording") or {}).get("id")
+                row.position, row.disc_number = track.get("position", 1), medium.get("position", 1)
+                row.length_ms = track.get("length") or row.length_ms
+                db.add(row)
+        rated = set(await db.scalars(select(Rating.target_id).where(Rating.target_type == "track")))
+        for track in (t for tracks in old.values() for t in tracks if t.id not in rated):
+            await db.delete(track)
     album.fetched_at = datetime.now(UTC)
+    album = await editions.attach(db, album)
     await db.commit()
     return album
 
@@ -179,7 +191,7 @@ async def ingest_album(db: AsyncSession, mbid: str, existing: Album | None = Non
 async def find_or_ingest(db: AsyncSession, artist: str, title: str) -> Album | None:
     """Matches an imported listen (artist + album names) with the catalogue or MusicBrainz."""
     if album := await repo.album_by_names(db, artist, title):
-        return album
+        return await editions.root(db, album)
     query = f"releasegroup:{musicbrainz.quote(title)} AND artist:{musicbrainz.quote(artist)}"
     found = await musicbrainz.search_release_groups(query, limit=5)
     if not found or int(found[0].get("score", 0)) < 85:

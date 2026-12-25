@@ -1,8 +1,8 @@
-"""All 22 tables from section 4 of ARCHITECTURE.md."""
+"""All tables from section 4 of ARCHITECTURE.md."""
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     CheckConstraint,
@@ -56,6 +56,8 @@ class User(Base):
     display_name: Mapped[str] = mapped_column(String(80))
     avatar_url: Mapped[str | None]
     bio: Mapped[str] = mapped_column(String(300), default="")
+    # {"albums": [album id], "songs": [{id, title, artist, coverUrl}]}, at most five of each
+    top: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     role: Mapped[Role] = mapped_column(Enum(Role, name="role"), default=Role.user)
     is_blocked: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = created()
@@ -124,6 +126,11 @@ class Album(Base):
     lastfm_listeners: Mapped[int] = mapped_column(default=0)
     search_vector: Mapped[str | None] = mapped_column(TSVECTOR)
     fetched_at: Mapped[datetime | None]
+    # another edition of the same album ("Deluxe", "Remastered"): only the main one is shown and rated
+    main_album_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("albums.id", ondelete="SET NULL"), index=True)
+    merge_log: Mapped[dict | None] = mapped_column(JSONB)  # what was moved to the main edition, to undo it
+    keep_separate: Mapped[bool] = mapped_column(default=False, server_default="false")  # split by a moderator
 
 
 class AlbumArtist(Base):
@@ -193,7 +200,9 @@ class Rating(Base):
 
 class Review(Base):
     __tablename__ = "reviews"
-    __table_args__ = (UniqueConstraint("user_id", "album_id"),)
+    # checked after the whole statement: two editions of an album swap their reviews in one UPDATE
+    __table_args__ = (UniqueConstraint("user_id", "album_id", name="reviews_user_id_album_id_key",
+                                       deferrable=True, initially="IMMEDIATE"),)
     id: Mapped[str] = pk()
     user_id: Mapped[str] = fk("users.id")
     album_id: Mapped[str] = fk("albums.id", index=True)
@@ -210,6 +219,49 @@ class ReviewLike(Base):
     user_id: Mapped[str] = fk("users.id", primary_key=True)
     review_id: Mapped[str] = fk("reviews.id", primary_key=True)
     created_at: Mapped[datetime] = created()
+
+
+class ReviewReply(Base):
+    __tablename__ = "review_replies"
+    id: Mapped[str] = pk()
+    review_id: Mapped[str] = fk("reviews.id", index=True)
+    user_id: Mapped[str] = fk("users.id")
+    body: Mapped[str] = mapped_column(String(2000))
+    is_hidden: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = created()
+
+
+class RatingHistory(Base):
+    """Earlier scores of an album; the current one is in `ratings`."""
+    __tablename__ = "rating_history"
+    __table_args__ = (Index("ix_rating_history_user_album", "user_id", "album_id"),)
+    id: Mapped[str] = pk()
+    user_id: Mapped[str] = fk("users.id")
+    album_id: Mapped[str] = fk("albums.id")
+    score: Mapped[float] = mapped_column(Numeric(2, 1, asdecimal=False))
+    rated_at: Mapped[datetime]
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+    # one event is told once, however many times it repeats
+    __table_args__ = (UniqueConstraint("user_id", "kind", "actor_id", "album_id", "reply_id",
+                                       name="uq_notification", postgresql_nulls_not_distinct=True),
+                      Index("ix_notifications_user_time", "user_id", "created_at"))
+    id: Mapped[str] = pk()
+    user_id: Mapped[str] = fk("users.id")
+    kind: Mapped[str] = mapped_column(String(16))  # rating, reply, release
+    actor_id: Mapped[str | None] = fk("users.id", nullable=True)
+    album_id: Mapped[str] = fk("albums.id")
+    reply_id: Mapped[str | None] = fk("review_replies.id", nullable=True)
+    read_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = created()
+
+
+class WeeklyAlbum(Base):
+    __tablename__ = "weekly_albums"
+    week: Mapped[date] = mapped_column(primary_key=True)  # its Monday
+    album_id: Mapped[str] = fk("albums.id")
 
 
 class MusicList(Base):
@@ -235,6 +287,7 @@ class Report(Base):
     id: Mapped[str] = pk()
     reporter_id: Mapped[str] = fk("users.id")
     review_id: Mapped[str] = fk("reviews.id")
+    reply_id: Mapped[str | None] = fk("review_replies.id", nullable=True)  # the report is about this reply
     reason: Mapped[str] = mapped_column(String(300))
     status: Mapped[str] = mapped_column(String(10), default="open")
     resolved_by: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"))
@@ -254,6 +307,16 @@ class Listen(Base):
     track_title: Mapped[str] = mapped_column(String(500))
     played_at: Mapped[datetime]
     source: Mapped[str] = mapped_column(String(16))
+    duration_ms: Mapped[int | None]  # length of the track; Last.fm does not send it
+
+
+class ListenGap(Base):
+    """Plays Spotify could not return: it only keeps the last 50."""
+    __tablename__ = "listen_gaps"
+    id: Mapped[str] = pk()
+    user_id: Mapped[str] = fk("users.id", index=True)
+    started_at: Mapped[datetime]
+    ended_at: Mapped[datetime]
 
 
 class TasteProfile(Base):

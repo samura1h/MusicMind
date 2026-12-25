@@ -1,4 +1,6 @@
+import importlib.util
 import os
+from pathlib import Path
 
 TEST_DB = "postgresql+asyncpg://musicmind:musicmind@127.0.0.1:55432/musicmind_test"
 os.environ.update(
@@ -13,16 +15,21 @@ from httpx import ASGITransport, AsyncClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
 from app.core import redis as redis_module  # noqa: E402
+from app.core import security  # noqa: E402
 from app.core.db import Session, engine  # noqa: E402
 from app.integrations import base  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Album, AlbumArtist, AlbumTag, Artist, Base, Role, Tag, User  # noqa: E402
 from app.workers import queue  # noqa: E402
 
-VIEW = """CREATE MATERIALIZED VIEW album_stats AS
-SELECT a.id AS album_id, COUNT(r.id) AS ratings_count, COALESCE(AVG(r.score), 0)::float AS avg_score,
-       COALESCE(AVG(r.score), 0)::float AS weighted
-FROM albums a LEFT JOIN ratings r ON r.target_id = a.id GROUP BY a.id"""
+# the tested view is the one the migration creates
+_path = Path(__file__).parents[1] / "alembic/versions/0008_album_editions.py"
+_spec = importlib.util.spec_from_file_location("migration_0008", _path)
+migration = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(migration)
+
+
+CHEAP_SALT = security.bcrypt.gensalt(4)  # hashing is slow on purpose, tests need not wait
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -31,8 +38,8 @@ async def schema():
         await conn.execute(text("DROP SCHEMA public CASCADE"))
         await conn.execute(text("CREATE SCHEMA public"))
         await conn.run_sync(Base.metadata.create_all)
-        await conn.execute(text(VIEW))
-        await conn.execute(text("CREATE UNIQUE INDEX ix_album_stats_id ON album_stats (album_id)"))
+        await conn.execute(text(migration.VIEW))
+        await conn.execute(text(migration.INDEX))
     yield
     await engine.dispose()
 
@@ -48,6 +55,7 @@ async def clean(monkeypatch):
         return None
 
     monkeypatch.setattr(queue, "enqueue", fake_enqueue)
+    monkeypatch.setattr(security.bcrypt, "gensalt", lambda: CHEAP_SALT)
     monkeypatch.setattr(base, "acquire_slot", no_wait)
     monkeypatch.setattr(base, "RETRY_DELAY", 0)
     redis_module.set_redis(FakeAsyncRedis(decode_responses=True))

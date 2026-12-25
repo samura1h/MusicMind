@@ -5,7 +5,7 @@ import { albumsById, useDb, usersById } from "@/api/db";
 import { useApp } from "@/store/app";
 import { Cover } from "./Cover";
 import { Playable } from "./Player";
-import { Avatar, Button } from "./ui";
+import { Avatar, Button, useToast } from "./ui";
 
 interface Play {
   userId: string; track: string; artist: string; playedAt: string;
@@ -20,10 +20,11 @@ function ago(iso: string) {
   return `${Math.floor(minutes / 1440)} дн тому`;
 }
 
-/** Як «Активність друзів» у Spotify: останній трек кожного, за ким ви стежите. */
+/** Як «Активність друзів» у Spotify: останній трек друзів, які підключили свій Spotify. */
 export function FriendsActivity() {
   const db = useDb();
   const toggleFollow = useApp((s) => s.toggleFollow);
+  const toast = useToast();
   const [plays, setPlays] = useState<Play[]>([]);
   const following = db.following.join();
 
@@ -36,7 +37,21 @@ export function FriendsActivity() {
     return () => { active = false; clearInterval(timer); };
   }, [db.signedIn, following]);
 
-  const suggestions = db.users.filter((u) => u.id !== db.me.id && !db.following.includes(u.id)).slice(0, 5);
+  const people = db.users.filter((u) => u.spotify && !u.blocked);
+  const hasFriends = people.some((u) => db.following.includes(u.id));
+
+  const invite = async () => {
+    const link = `${window.location.origin}/register`;
+    try {
+      await navigator.clipboard.writeText(link);
+    } catch {
+      return toast(`Надішліть другу посилання: ${link}`);
+    }
+    const local = ["127.0.0.1", "localhost"].includes(window.location.hostname);
+    toast(local ? "Посилання скопійовано, але воно відкриється лише на цьому комп'ютері" : "Посилання для друга скопійовано");
+  };
+
+  const suggestions = people.filter((u) => u.id !== db.me.id && !db.following.includes(u.id)).slice(0, 5);
 
   return (
     <div className="space-y-6">
@@ -66,7 +81,9 @@ export function FriendsActivity() {
         </ul>
       ) : (
         <p className="text-sm text-ink-2">
-          {db.following.length ? "Ті, за ким ви стежите, ще нічого не слухали." : "Додайте друзів, і тут буде видно, що вони слухають."}
+          {hasFriends ? "Друзі ще нічого не слухали у Spotify."
+            : suggestions.length ? "Додайте друзів, і тут буде видно, що вони слухають."
+            : "Запросіть друзів увійти через Spotify, і тут буде видно, що вони слухають."}
         </p>
       )}
 
@@ -84,6 +101,8 @@ export function FriendsActivity() {
           </ul>
         </div>
       )}
+
+      {db.signedIn && <Button size="sm" onClick={() => void invite()}>Запросити друга</Button>}
     </div>
   );
 }

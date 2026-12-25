@@ -1,12 +1,16 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ListMusic } from "lucide-react";
+import { CalendarHeart, GitCompareArrows, Headphones, ListMusic } from "lucide-react";
+import { api } from "@/api/client";
 import { albumsById, useDb } from "@/api/db";
+import type { Review } from "@/api/types";
 import { useApp } from "@/store/app";
 import { AlbumCard, ReviewCard } from "@/components/cards";
+import { Backdrop } from "@/components/Backdrop";
+import { TopCard } from "@/components/TopCard";
 import { Cover } from "@/components/Cover";
 import { NewList } from "@/components/AddToList";
-import { Avatar, Button, EmptyState, Segmented } from "@/components/ui";
+import { Avatar, Button, EmptyState, Segmented, Skeleton } from "@/components/ui";
 import { count, date, percent } from "@/lib/format";
 import NotFound from "./NotFound";
 
@@ -22,28 +26,35 @@ export default function ProfilePage() {
 
   const isMe = user.id === db.me.id;
   const ratings = db.ratingsOf(user.id).slice().sort((a, b) => b.score - a.score);
-  const reviews = db.reviewsBy(user.id);
+  const reviews = db.reviews.filter((r) => r.userId === user.id);
   const lists = db.lists.filter((l) => l.userId === user.id);
   const compat = isMe || !db.signedIn ? null : db.compat(db.me.id, user.id);
   const isFollowing = db.following.includes(user.id);
 
   return (
     <div>
-      <div className="flex flex-wrap items-start gap-5">
-        <Avatar user={user} size={88} />
-        <div className="min-w-0 flex-1">
-          <h1 className="text-3xl font-semibold md:text-4xl">{user.displayName}</h1>
-          <p className="text-ink-3">@{user.username} · з {date(user.joined)} {user.role !== "user" && <>· {user.role === "admin" ? "адміністратор" : "модератор"}</>}</p>
-          {user.bio && <p className="mt-3 max-w-[60ch] text-ink-2">{user.bio}</p>}
-          <p className="num mt-3 text-sm text-ink-2">
-            {count(ratings.length, ["оцінка", "оцінки", "оцінок"])} · {count(reviews.length, ["рецензія", "рецензії", "рецензій"])} · {count(lists.length, ["список", "списки", "списків"])}
+      {ratings[0] && <Backdrop key={ratings[0].albumId} album={albumsById.get(ratings[0].albumId)!} page />}
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-5">
+        <span className="rounded-full shadow-[0_12px_40px_-8px_rgb(0_0_0/0.8)] ring-4 ring-ink/10"><Avatar user={user} size={128} /></span>
+        <div className="min-w-56 flex-1">
+          <h1 className="break-words text-3xl font-semibold md:text-5xl md:leading-[1.05]">{user.displayName}</h1>
+          <p className="mt-1 text-ink-2">@{user.username} · з {date(user.joined)} {user.role !== "user" && <>· {user.role === "admin" ? "адміністратор" : "модератор"}</>}</p>
+          {user.bio && <p className="mt-3 max-w-[60ch]">{user.bio}</p>}
+          <p className="num mt-4 flex flex-wrap gap-2 text-sm">
+            {[count(ratings.length, ["оцінка", "оцінки", "оцінок"]), count(reviews.length, ["рецензія", "рецензії", "рецензій"]), count(lists.length, ["список", "списки", "списків"])]
+              .map((text) => <span key={text} className="inline-flex h-8 items-center rounded-full bg-ink/10 px-3">{text}</span>)}
           </p>
         </div>
+        {isMe && <div className="flex flex-wrap gap-2">
+          <Link to="/me/stats"><Button><Headphones size={17} aria-hidden="true" /> Моя статистика</Button></Link>
+          <Link to="/me/year"><Button><CalendarHeart size={17} aria-hidden="true" /> Підсумки року</Button></Link>
+        </div>}
         {!isMe && (
-          <div className="flex flex-col items-end gap-3">
+          <div className="flex flex-wrap gap-2">
             <Button variant={isFollowing ? "secondary" : "primary"} onClick={() => toggleFollow(user.username)} aria-pressed={isFollowing}>
               {isFollowing ? "Ви підписані" : "Підписатися"}
             </Button>
+            {db.signedIn && <Link to={`/compare/${user.username}`}><Button><GitCompareArrows size={17} aria-hidden="true" /> Порівняти смаки</Button></Link>}
           </div>
         )}
       </div>
@@ -61,12 +72,15 @@ export default function ProfilePage() {
         </section>
       )}
 
-      <section aria-labelledby="fav" className="mt-10">
+      <TopCard key={user.id} user={user} isMe={isMe} />
+
+      {/* Без власного топу показуємо альбоми з найвищими оцінками */}
+      {user.favorites.length > 0 && !user.top?.albums.length && <section aria-labelledby="fav" className="mt-10">
         <h2 id="fav" className="mb-4 text-xl font-semibold">Улюблені</h2>
         <div className="grid grid-cols-2 gap-5 sm:grid-cols-4">
           {user.favorites.map((id) => <AlbumCard key={id} album={albumsById.get(id)!} />)}
         </div>
-      </section>
+      </section>}
 
       <div className="mt-12">
         <Segmented<Tab> label="Розділ профілю" value={tab} onChange={setTab} options={[
@@ -78,9 +92,7 @@ export default function ProfilePage() {
               {ratings.map((r) => <AlbumCard key={r.albumId} album={albumsById.get(r.albumId)!} rating={r.score} />)}
             </div>
           )}
-          {tab === "reviews" && (reviews.length ? (
-            <div className="max-w-3xl space-y-4">{reviews.map((r) => <ReviewCard key={r.id} review={r} showAlbum />)}</div>
-          ) : <EmptyState icon={<ListMusic size={22} />} title="Рецензій ще немає" />)}
+          {tab === "reviews" && (reviews.length ? <Reviews username={user.username} /> : <EmptyState icon={<ListMusic size={22} />} title="Рецензій ще немає" />)}
           {tab === "lists" && isMe && <NewList />}
           {tab === "lists" && (lists.length ? (
             <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -105,4 +117,15 @@ export default function ProfilePage() {
       </div>
     </div>
   );
+}
+
+/** Тексти рецензій приходять окремим запитом, коли відкрили вкладку. */
+function Reviews({ username }: { username: string }) {
+  const [rows, setRows] = useState<Review[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => api<Review[]>(`/users/${username}/reviews`).then((r) => { setRows(r); setFailed(false); }, () => setFailed(true)), [username]);
+  useEffect(() => void load(), [load]);
+  if (failed && !rows) return <p className="text-warning" role="alert">Не вдалося завантажити рецензії. Оновіть сторінку.</p>;
+  if (!rows) return <Skeleton className="h-32 max-w-3xl" />;
+  return <div className="max-w-3xl space-y-4">{rows.filter((r) => albumsById.has(r.albumId)).map((r) => <ReviewCard key={r.id} review={r} showAlbum onChange={() => void load()} />)}</div>;
 }

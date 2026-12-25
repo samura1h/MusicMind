@@ -1,0 +1,35 @@
+# Public site: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Only the proxy is reachable from outside; it gets and renews the HTTPS certificate itself. See docs/DEPLOY.md.
+services:
+  db:
+    restart: unless-stopped
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+  redis:
+    restart: unless-stopped
+    ports: !reset []
+  backend:
+    restart: unless-stopped
+    ports: !reset []
+    environment: &public
+      SEED_DEMO: "false"
+      FRONTEND_URL: https://${DOMAIN:?set DOMAIN in .env}
+      SPOTIFY_REDIRECT_URI: https://${DOMAIN}/api/v1/integrations/spotify/callback
+  worker:
+    restart: unless-stopped
+    environment: *public
+  nginx:
+    restart: unless-stopped
+    ports: !reset []
+  proxy:
+    image: caddy:2-alpine
+    mem_limit: 128m
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN} --to nginx:80
+    ports: ["80:80", "443:443"]
+    volumes: [certificates:/data]
+    depends_on: [nginx]
+
+volumes:
+  certificates:

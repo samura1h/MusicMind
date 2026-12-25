@@ -1,6 +1,6 @@
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, EmailStr, Field, StringConstraints, field_validator
 
 
 class Register(BaseModel):
@@ -39,6 +39,24 @@ class ReviewPatch(BaseModel):
     body: str = Field(min_length=20, max_length=10_000)
 
 
+class ReplyIn(BaseModel):
+    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class MergeIn(BaseModel):
+    into: str = Field(max_length=36)
+
+
+class WeeklyIn(BaseModel):
+    album_id: str = Field(max_length=36)
+
+
+class PhotoIn(BaseModel):
+    """A photo from the Deezer artist, from an address, or none at all."""
+    deezer_id: int | None = Field(None, ge=1)
+    url: str | None = Field(None, pattern=r"^https://[^\s\"'<>]+$", max_length=1000)
+
+
 class ReportIn(BaseModel):
     reason: str = Field(min_length=3, max_length=300)
 
@@ -71,3 +89,33 @@ class ReportDecision(BaseModel):
 
 class Flag(BaseModel):
     value: bool = True
+
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class HistoryPlay(BaseModel):
+    artist: Name
+    track: Name
+    album: str | None = Field(None, max_length=2000)
+    at: AwareDatetime
+    ms: int = Field(ge=30_000, le=86_400_000)  # shorter ones are skips
+
+
+class HistoryIn(BaseModel):
+    plays: list[HistoryPlay] = Field(max_length=2000)
+    last: bool = False  # the final part: the taste profile is recalculated after it
+
+
+class TopIn(BaseModel):
+    """Only ids come from the browser: song titles and covers are read from Apple."""
+    albums: list[Annotated[str, StringConstraints(max_length=36)]] = Field(max_length=5)
+    songs: list[Annotated[str, StringConstraints(pattern=r"^[0-9]{1,20}$")]] = Field(max_length=5)
+    country: str = Field("ua", pattern=r"^[a-z]{2}$")
+
+    @field_validator("albums", "songs")
+    @classmethod
+    def no_repeats(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("repeated items")
+        return value

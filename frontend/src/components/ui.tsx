@@ -113,6 +113,16 @@ export function ScoreBadge({ value, size = "md", label }: { value: number; size?
 /* ---------- Аватар ---------- */
 
 export function Avatar({ user, size = 32 }: { user: User; size?: number }) {
+  const [broken, setBroken] = useState<string | null>(null);
+  if (user.avatarUrl && user.avatarUrl !== broken) {
+    return (
+      <img
+        src={user.avatarUrl} alt="" width={size} height={size} referrerPolicy="no-referrer"
+        onError={() => setBroken(user.avatarUrl!)}
+        className="shrink-0 rounded-full object-cover" style={{ width: size, height: size }}
+      />
+    );
+  }
   return (
     <span
       aria-hidden="true"

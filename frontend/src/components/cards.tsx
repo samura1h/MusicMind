@@ -1,12 +1,14 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Heart, Flag } from "lucide-react";
+import { Heart, Flag, MessageCircle, Trash2 } from "lucide-react";
 import type { Album, Review } from "@/api/types";
 import { artistOf, albumsById, useDb, usersById } from "@/api/db";
 import { useApp } from "@/store/app";
 import { Cover } from "./Cover";
 import { Playable } from "./Player";
+import { Replies } from "./Replies";
 import { Avatar, ScoreBadge, useToast } from "./ui";
-import { date, score as fmt } from "@/lib/format";
+import { count, date, score as fmt, year } from "@/lib/format";
 import { cn } from "@/lib/cn";
 
 /** Картка альбому для сіток: обкладинка, назва, артист, рік і зважений рейтинг. */
@@ -19,17 +21,17 @@ export function AlbumCard({ album, rating, mine, caption }: {
     <Link to={`/album/${album.id}`} className="block min-w-0 rounded-[var(--radius-sm)] focus-visible:outline-offset-4">
       <div className="relative">
         <Cover album={album} className="transition-transform duration-300 [transition-timing-function:var(--ease-out)] group-hover:-translate-y-0.5" />
-        {rating !== undefined && (
-          <span className="absolute bottom-2 right-2"><ScoreBadge value={rating} size="sm" label={`Рейтинг ${fmt(rating)}`} /></span>
+        {Boolean(rating) && (
+          <span className="absolute bottom-2 right-2"><ScoreBadge value={rating!} size="sm" label={`Рейтинг ${fmt(rating!)}`} /></span>
         )}
       </div>
       <div className="mt-2.5 min-w-0">
         <p className="truncate font-medium text-ink group-hover:text-accent">{album.title}</p>
         <p className="truncate text-sm text-ink-2">
-          {artist.name} · <span className="num">{album.year}</span>
+          {artist.name} · <span className="num">{year(album.year)}</span>
         </p>
         {album.tags[0] && <p className="truncate text-xs text-ink-3">{album.tags[0].tag}</p>}
-        {mine !== undefined && <p className="num mt-0.5 text-xs text-ink-3">Ваша оцінка {fmt(mine)}</p>}
+        {mine !== undefined && <p className="num mt-0.5 text-xs text-ink-3">Ваш бал {fmt(mine)}</p>}
         {caption && <p className="mt-0.5 line-clamp-2 text-xs text-ink-3">{caption}</p>}
       </div>
     </Link>
@@ -46,7 +48,7 @@ export function AlbumRow({ album, rank, right }: { album: Album; rank?: number; 
       <div className="min-w-0 flex-1">
         <Link to={`/album/${album.id}`} className="block truncate font-medium hover:text-accent">{album.title}</Link>
         <Link to={`/artist/${album.artistId}`} className="block truncate text-sm text-ink-2 hover:text-ink">
-          {artistOf(album).name} <span className="text-ink-3">· <span className="num">{album.year}</span>{album.tags[0] && ` · ${album.tags[0].tag}`}</span>
+          {artistOf(album).name} <span className="text-ink-3">· <span className="num">{year(album.year)}</span>{album.tags[0] && ` · ${album.tags[0].tag}`}</span>
         </Link>
       </div>
       {right}
@@ -55,10 +57,13 @@ export function AlbumRow({ album, rank, right }: { album: Album; rank?: number; 
 }
 
 /** Рецензія. showAlbum — для стрічки та профілю, де альбом треба назвати. */
-export function ReviewCard({ review, showAlbum }: { review: Review; showAlbum?: boolean }) {
+export function ReviewCard({ review, showAlbum, onChange }: { review: Review; showAlbum?: boolean; onChange?: () => void }) {
   const user = usersById.get(review.userId)!;
   const album = albumsById.get(review.albumId)!;
-  const liked = useDb().liked.includes(review.id);
+  const db = useDb();
+  const { liked } = review;
+  const [open, setOpen] = useState(false);
+  const removeReview = useApp((s) => s.removeReview);
   const report = useApp((s) => s.report);
   const toggleLike = useApp((s) => s.toggleLike);
   const toast = useToast();
@@ -79,16 +84,16 @@ export function ReviewCard({ review, showAlbum }: { review: Review; showAlbum?: 
           )}
           <p className="text-sm text-ink-2">
             <Link to={`/u/${user.username}`} className="font-medium text-ink hover:underline">{user.displayName}</Link>
-            <span className="text-ink-3"> · {date(review.date)}</span>
+            <span className="text-ink-3"> · {date(review.date)}{review.hidden && " · приховано модератором"}</span>
           </p>
         </div>
-        <ScoreBadge value={review.score} size="sm" />
+        <ScoreBadge value={db.valueOf(review.userId, review.albumId) ?? review.score} size="sm" />
       </header>
       {review.title && <h3 className="mt-4 text-[17px] font-semibold leading-snug">{review.title}</h3>}
-      <p className={cn("max-w-[68ch] text-ink-2 leading-relaxed", review.title ? "mt-1.5" : "mt-4")}>{review.body}</p>
-      <footer className="mt-4 flex items-center gap-1 text-sm">
+      <p className={cn("max-w-[68ch] text-ink-2 leading-relaxed whitespace-pre-line break-words", review.title ? "mt-1.5" : "mt-4")}>{review.body}</p>
+      <footer className="mt-4 flex flex-wrap items-center gap-1 text-sm">
         <button
-          onClick={() => toggleLike(review.id)}
+          onClick={async () => { if (await toggleLike(review.id)) onChange?.(); }}
           aria-pressed={liked}
           className={cn("pressable inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5", liked ? "text-accent" : "text-ink-2 hover:bg-raised hover:text-ink")}
         >
@@ -97,15 +102,34 @@ export function ReviewCard({ review, showAlbum }: { review: Review; showAlbum?: 
           <span className="sr-only">{liked ? "Прибрати вподобання" : "Вподобати"}</span>
         </button>
         <button
-          onClick={async () => {
-            const reason = window.prompt("Чому ви скаржитесь на цю рецензію?")?.trim();
-            if (reason && reason.length >= 3 && (await report(review.id, reason))) toast("Скаргу надіслано модераторам");
-          }}
-          className="pressable inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 text-ink-3 hover:bg-raised hover:text-ink-2"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          className="pressable inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 text-ink-2 hover:bg-raised hover:text-ink"
         >
-          <Flag size={15} aria-hidden="true" /> Поскаржитися
+          <MessageCircle size={16} aria-hidden="true" /> {review.replies ? count(review.replies, ["відповідь", "відповіді", "відповідей"]) : "Відповісти"}
         </button>
+        {review.userId === db.me.id ? (
+          <button
+            onClick={async () => {
+              if (window.confirm("Видалити рецензію? Ваша оцінка альбому залишиться.") && (await removeReview(review.id))) { toast("Рецензію видалено"); onChange?.(); }
+            }}
+            className="pressable inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 text-ink-3 hover:bg-raised hover:text-ink-2"
+          >
+            <Trash2 size={15} aria-hidden="true" /> Видалити
+          </button>
+        ) : (
+          <button
+            onClick={async () => {
+              const reason = window.prompt("Чому ви скаржитесь на цю рецензію?")?.trim();
+              if (reason && reason.length >= 3 && (await report(review.id, reason))) toast("Скаргу надіслано модераторам");
+            }}
+            className="pressable inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 text-ink-3 hover:bg-raised hover:text-ink-2"
+          >
+            <Flag size={15} aria-hidden="true" /> Поскаржитися
+          </button>
+        )}
       </footer>
+      {open && <Replies review={review} onChange={onChange} />}
     </article>
   );
 }

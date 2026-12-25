@@ -6,6 +6,9 @@ export const num = (n: number) => nf.format(n);
 export const compact = (n: number) =>
   new Intl.NumberFormat("uk-UA", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 
+/** Рік альбому; 0 означає, що джерело його не вказало. */
+export const year = (y: number) => (y ? String(y) : "рік невідомий");
+
 export const score = (s: number) => s.toFixed(1).replace(".", ",");
 export const decimal = (s: number, d = 2) => s.toFixed(d).replace(".", ",");
 export const percent = (x: number) => `${Math.round(x * 100)}%`;
@@ -19,8 +22,21 @@ export function plural(n: number, forms: [string, string, string]) {
 }
 export const count = (n: number, forms: [string, string, string]) => `${num(n)} ${plural(n, forms)}`;
 
+/** Тривалість: «2 год 5 хв», «45 хв». */
+export function duration(ms: number) {
+  const minutes = Math.round(ms / 60_000);
+  if (ms > 0 && minutes === 0) return "до 1 хв";
+  const h = Math.floor(minutes / 60), m = minutes % 60;
+  if (!h) return `${m} хв`;
+  return m ? `${num(h)} год ${m} хв` : `${num(h)} год`;
+}
+
 export const date = (iso: string) =>
   new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "long" }).format(new Date(iso));
+
+/** З роком: для історії, що тягнеться довше за рік. */
+export const fullDate = (iso: string) =>
+  new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "short", year: "numeric" }).format(new Date(iso));
 
 /** Колір оцінки: одна помаранчева шкала від приглушеної до яскравої (не світлофор). */
 export function scoreTone(s: number) {

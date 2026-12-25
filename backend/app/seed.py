@@ -169,7 +169,8 @@ def add_tracks(db, album_id: str, releases: list[dict]) -> None:
 async def main() -> None:
     logging.basicConfig(level=logging.INFO)
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    await seed()
+    if get_settings().seed_demo:
+        await seed()
     if "--enrich" in sys.argv:
         await enrich()
 

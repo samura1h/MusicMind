@@ -2,7 +2,7 @@
 
 from app.integrations.base import DAY, request_json
 
-__all__ = ["DAY", "album", "chart", "large_art", "request_json", "search", "artist_albums"]
+__all__ = ["DAY", "album", "chart", "large_art", "request_json", "search", "songs", "artist_albums"]
 
 CHARTS = "https://rss.marketingtools.apple.com/api/v2"
 
@@ -21,6 +21,12 @@ async def album(album_id: str, country: str) -> dict | None:
     data = await request_json("apple", "https://itunes.apple.com/lookup", endpoint="lookup", cache_ttl=7 * DAY,
                               params={"id": album_id, "country": country, "entity": "album"})
     return next((r for r in data.get("results", []) if r.get("collectionName")), None)
+
+
+async def songs(ids: list[str], country: str) -> dict[str, dict]:
+    data = await request_json("apple", "https://itunes.apple.com/lookup", endpoint="lookup/song", cache_ttl=7 * DAY,
+                              params={"id": ",".join(ids), "country": country, "entity": "song"})
+    return {str(r["trackId"]): r for r in data.get("results", []) if r.get("trackId") and r.get("trackName")}
 
 
 async def search(term: str, entity: str, country: str, limit: int) -> list[dict]:

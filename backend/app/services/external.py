@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Album, AlbumArtist, AlbumTag, Artist, ArtistTag
 from app.repositories import catalog as repo
+from app.services import editions
 
 COARSE = 40  # weight of a rough one-word genre: such artists are asked again for detailed ones
 
@@ -14,7 +15,7 @@ COARSE = 40  # weight of a rough one-word genre: such artists are asked again fo
 async def add_album(db: AsyncSession, *, artist: str, title: str, cover_url: str | None,
                     release_date: str | None = None, spotify_id: str | None = None,
                     genres: list[str] | None = None, commit: bool = True) -> Album:
-    """Returns the existing album (filling gaps) or creates a new one."""
+    """Returns the existing album (filling gaps) or creates a new one; of an edition, its main album."""
     album = None
     if spotify_id:
         album = await db.scalar(select(Album).where(Album.spotify_id == spotify_id).limit(1))
@@ -23,7 +24,7 @@ async def add_album(db: AsyncSession, *, artist: str, title: str, cover_url: str
         album.spotify_id = album.spotify_id or spotify_id
         album.cover_url = album.cover_url or cover_url
         await (db.commit() if commit else db.flush())
-        return album
+        return await editions.root(db, album)
     performer = await repo.artist_by_name(db, artist)
     if performer is None:
         performer = Artist(name=artist[:300])
@@ -42,6 +43,7 @@ async def add_album(db: AsyncSession, *, artist: str, title: str, cover_url: str
     await db.flush()
     db.add(AlbumArtist(album_id=album.id, artist_id=performer.id))
     await repo.set_tags(db, AlbumTag, "album_id", album.id, tags)
+    album = await editions.attach(db, album)
     await (db.commit() if commit else db.flush())
     return album
 

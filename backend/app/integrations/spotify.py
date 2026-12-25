@@ -50,6 +50,12 @@ async def refresh(refresh_token: str) -> dict:
     return await _token({"grant_type": "refresh_token", "refresh_token": refresh_token})
 
 
+def photo(profile: dict) -> str | None:
+    """The largest profile picture, if the user has one."""
+    images = [i for i in profile.get("images") or [] if str(i.get("url", "")).startswith("https://")]
+    return max(images, key=lambda i: i.get("width") or 0)["url"] if images else None
+
+
 async def get(token: str, path: str, **params) -> dict:
     try:
         return await request_json("spotify", f"{API}/{path}", endpoint=path, params=params,

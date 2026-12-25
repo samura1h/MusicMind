@@ -18,8 +18,8 @@ from app.core.redis import get_redis
 from app.core.security import encrypt, hash_password
 from app.integrations import lastfm, spotify
 from app.models import ExternalAccount, ImportJob, Listen, User
-from app.schemas import LastfmIn
-from app.services import analytics
+from app.schemas import HistoryIn, LastfmIn
+from app.services import analytics, history
 from app.workers import queue
 
 router = APIRouter(tags=["integrations"])
@@ -27,6 +27,7 @@ log = logging.getLogger("integrations")
 Provider = Literal["lastfm", "spotify"]
 STATE_COOKIE = "mm_spotify_state"
 COOKIE_PATH = "/api/v1"
+NO_PASSWORD = "@spotify.invalid"  # email domain of accounts created by "sign in with Spotify"
 
 
 async def _account(db: DB, user_id: str, provider: str) -> ExternalAccount | None:
@@ -52,7 +53,7 @@ async def _new_user(db: DB, profile: dict) -> User:
     """An account without a password: it can only be entered through Spotify."""
     name = (profile.get("display_name") or "spotify")[:80]
     username = await auth.free_username(db, re.sub(r"\W", "", name.lower()) + "@spotify")
-    user = User(email=f"{username}@spotify.invalid", username=username, display_name=name,
+    user = User(email=f"{username}{NO_PASSWORD}", username=username, display_name=name,
                 password_hash=hash_password(secrets.token_urlsafe(32)))
     db.add(user)
     await db.flush()
@@ -115,16 +116,16 @@ async def spotify_callback(db: DB, request: Request, state: str = "", code: str 
     if error or not code or not raw:
         return _back(spotify="error", reason="Доступ не надано або час вийшов")
     saved = json.loads(raw)
+    signing_in = saved["user"] is None
     try:
         tokens = await spotify.exchange_code(code, saved["verifier"])
         profile = await spotify.get(tokens["access_token"], "me")
     except AppError as exc:
         log.warning("spotify callback: %s", exc.message)
-        return _back(spotify="error", reason=exc.message)
+        return _back("login" if signing_in else "settings", spotify="error", reason=exc.message)
     spotify_id = str(profile.get("id") or "")
     linked = await db.scalar(select(ExternalAccount).where(
         ExternalAccount.provider == "spotify", ExternalAccount.external_id == spotify_id))
-    signing_in = saved["user"] is None
     if signing_in:
         if not spotify_id:
             return _back("login", spotify="error", reason="Spotify не повернув ідентифікатор акаунта")
@@ -141,6 +142,7 @@ async def spotify_callback(db: DB, request: Request, state: str = "", code: str 
     account.access_token_enc = encrypt(tokens["access_token"])
     account.refresh_token_enc = encrypt(tokens["refresh_token"])
     account.expires_at = datetime.now(UTC) + timedelta(seconds=tokens.get("expires_in", 3600))
+    (await db.get(User, saved["user"])).avatar_url = spotify.photo(profile)
     await db.commit()
     job = await _start_import(db, saved["user"], "spotify")
     response = _back(spotify="connected", job=job.id)
@@ -156,6 +158,16 @@ async def start_import(provider: Provider, me: Writer, db: DB):
     return _job(await _start_import(db, me.id, provider))
 
 
+@router.post("/integrations/spotify/history")
+async def upload_history(data: HistoryIn, me: Writer, db: DB):
+    """Plays read by the browser from the files of the Spotify data export, sent in parts."""
+    added = await history.save(db, me.id, data.plays)
+    if data.last:
+        await analytics.recompute_profile(db, me.id)
+        await queue.enqueue("refresh_recommendations", me.id)
+    return {"added": added}
+
+
 @router.get("/import-jobs/{job_id}")
 async def import_job(job_id: str, me: CurrentUser, db: DB):
     job = await db.get(ImportJob, job_id)
@@ -168,9 +180,13 @@ async def import_job(job_id: str, me: CurrentUser, db: DB):
 async def disconnect(provider: Provider, me: Writer, db: DB):
     """Removes the tokens and the imported history."""
     account = await _account(db, me.id, provider)
+    if account and provider == "spotify" and me.email.endswith(NO_PASSWORD):
+        raise AppError(409, "only_sign_in", "Spotify — єдиний спосіб входу в цей акаунт, тому відключити його не можна")
     if account:
         await db.delete(account)
-    sources = ["lastfm"] if provider == "lastfm" else ["spotify", "spotify_top"]
+        if provider == "spotify":
+            me.avatar_url = None
+    sources = ["lastfm"] if provider == "lastfm" else ["spotify", "spotify_top", history.SOURCE]
     await db.execute(delete(Listen).where(Listen.user_id == me.id, Listen.source.in_(sources)))
     await db.commit()
     await analytics.recompute_profile(db, me.id)

@@ -112,22 +112,39 @@ export function compatibility(vecA: TasteVector, vecB: TasteVector, ratingsA: Ra
   return { score: 0.6 * cos + 0.4 * ((1 + r) / 2), cosine: cos, pearson: r, common: common.length };
 }
 
-/** (2.7) Оцінка рекомендації: жанрова схожість + схожість артиста + зважений рейтинг. */
+/** Рідкісність жанрів (IDF): жанр, який є в половини альбомів, мало каже про смак людини. */
+export function tagRarity(albums: Album[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const a of albums) for (const { tag } of a.tags) counts[tag] = (counts[tag] ?? 0) + 1;
+  const total = albums.filter((a) => a.tags.length).length;
+  return Object.fromEntries(Object.entries(counts).map(([tag, n]) => [tag, Math.log(1 + total / n)]));
+}
+
+const scale = (v: Record<string, number>, rarity: Record<string, number>) =>
+  Object.fromEntries(Object.entries(v).map(([tag, x]) => [tag, x * (rarity[tag] ?? 1)]));
+
+/** (2.7) Оцінка рекомендації: жанрова схожість + схожість артиста + зважений рейтинг.
+ *  Схожість артиста зростає з кожним улюбленцем, на якого він схожий, і з тим, наскільки той улюблений. */
 export function recommendationScore(
   taste: TasteVector,
   album: Album,
-  favoriteArtistIds: string[],
+  favorites: (readonly [id: string, weight: number])[],
   artistsById: Map<string, Artist>,
   weighted: number,
+  rarity: Record<string, number>,
 ) {
-  const genre = Math.max(0, cosine(taste, tagsToVector(album.tags)));
-  let sim = 0;
-  for (const favId of favoriteArtistIds) {
-    if (favId === album.artistId) continue;
+  const genre = Math.max(0, cosine(scale(taste, rarity), scale(tagsToVector(album.tags), rarity)));
+  const top = Math.max(0, ...favorites.map(([, w]) => w));
+  let miss = 1, best = 0;
+  let closest: Artist | undefined;
+  for (const [favId, weight] of favorites) {
     const fav = artistsById.get(favId);
     const m = fav?.similar.find((s) => s.artistId === album.artistId)?.match ?? 0;
-    sim = Math.max(sim, m);
+    const part = top > 0 ? (m * weight) / top : 0;
+    miss *= 1 - part;
+    if (part > best) [best, closest] = [part, fav];
   }
+  const sim = 1 - miss;
   const score = 0.5 * genre + 0.3 * sim + 0.2 * (weighted / 5);
-  return { score, genre, sim };
+  return { score, genre, sim, closest };
 }

@@ -1,6 +1,7 @@
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.names import plain_name
 from app.models import Album, AlbumArtist, AlbumTag, Artist, ArtistTag, SimilarArtist, Tag, Track
 
 
@@ -9,13 +10,39 @@ async def album_by_mbid(db: AsyncSession, mbid: str) -> Album | None:
 
 
 async def album_by_names(db: AsyncSession, artist: str, title: str) -> Album | None:
+    names = {artist.lower(), plain_name(artist).lower()}
     return await db.scalar(
         select(Album).join(AlbumArtist).join(Artist)
-        .where(func.lower(Album.title) == title.lower(), func.lower(Artist.name) == artist.lower()).limit(1))
+        .where(func.lower(Album.title) == title.lower(), func.lower(Artist.name).in_(names))
+        .order_by(Album.main_album_id.is_not(None)).limit(1))
+
+
+async def main_ids(db: AsyncSession, album_ids) -> dict[str, str]:
+    """album -> the main edition of it (the album itself for most albums)"""
+    rows = await db.execute(select(Album.id, func.coalesce(Album.main_album_id, Album.id))
+                            .where(Album.id.in_(set(album_ids))))
+    return dict(rows.all())
+
+
+async def main_albums(db: AsyncSession, albums: list[Album]) -> list[Album]:
+    """Editions are replaced with their main albums, without repeats."""
+    ids = {a.main_album_id for a in albums if a.main_album_id}
+    mains = {a.id: a for a in await db.scalars(select(Album).where(Album.id.in_(ids)))} if ids else {}
+    return list({x.id: x for x in (mains.get(a.main_album_id, a) for a in albums)}.values())
+
+
+async def editions_of(db: AsyncSession, album_id: str | None = None) -> dict[str, list[Album]]:
+    stmt = select(Album).where(Album.main_album_id == album_id if album_id else Album.main_album_id.is_not(None))
+    result: dict[str, list[Album]] = {}
+    for album in await db.scalars(stmt.order_by(Album.release_year, Album.title)):
+        result.setdefault(album.main_album_id, []).append(album)
+    return result
 
 
 async def artist_by_name(db: AsyncSession, name: str) -> Artist | None:
-    return await db.scalar(select(Artist).where(func.lower(Artist.name) == name.lower()).limit(1))
+    names = {name.lower(), plain_name(name).lower()}  # "KoЯn" from Deezer is our "Korn"
+    return await db.scalar(select(Artist).where(func.lower(Artist.name).in_(names))
+                           .order_by(func.lower(Artist.name) != name.lower()).limit(1))
 
 
 async def artist_by_mbid(db: AsyncSession, mbid: str) -> Artist | None:
@@ -24,8 +51,8 @@ async def artist_by_mbid(db: AsyncSession, mbid: str) -> Artist | None:
 
 async def search_albums(db: AsyncSession, query: str, limit: int = 20) -> list[Album]:
     ts = func.plainto_tsquery("simple", query)
-    stmt = select(Album).where(or_(Album.search_vector.op("@@")(ts), Album.title.ilike(f"%{query}%")))
-    return list(await db.scalars(stmt.order_by(Album.lastfm_listeners.desc()).limit(limit)))
+    stmt = select(Album).where(or_(Album.search_vector.op("@@")(ts), Album.title.icontains(query, autoescape=True)))
+    return await main_albums(db, list(await db.scalars(stmt.order_by(Album.lastfm_listeners.desc()).limit(limit))))
 
 
 async def index_album(db: AsyncSession, album: Album, artist_names: list[str]) -> None:

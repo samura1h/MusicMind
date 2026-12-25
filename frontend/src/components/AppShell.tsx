@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { BarChart3, Compass, Home, LogIn, Search, Settings, Shield, Sparkles, UserRound } from "lucide-react";
+import { BarChart3, Bell, Compass, Headphones, Home, LogIn, Search, Settings, Shield, Sparkles, UserRound } from "lucide-react";
 import { useDb } from "@/api/db";
+import type { Album } from "@/api/types";
 import { useApp } from "@/store/app";
 import { cn } from "@/lib/cn";
+import { count } from "@/lib/format";
 import { Avatar, useToast } from "./ui";
+import { Backdrop, WarmLight } from "./Backdrop";
+import { CoverFan, useMyCovers } from "./CoverFan";
 import { Player } from "./Player";
 
 export function Logo({ className }: { className?: string }) {
@@ -20,12 +24,26 @@ export function Logo({ className }: { className?: string }) {
   );
 }
 
+/** Після оновлення сайту відкрита вкладка працює на старому коді: під час переходу перевіряємо й перезавантажуємо. */
+async function reloadIfOutdated() {
+  const current = document.querySelector<HTMLScriptElement>('script[type="module"][src^="/assets/"]')?.getAttribute("src");
+  if (!current) return; // режим розробки
+  try {
+    const response = await fetch("/index.html", { cache: "no-store" });
+    const html = await response.text();
+    if (response.ok && html.includes("/assets/") && !html.includes(current)) window.location.reload();
+  } catch {
+    // немає мережі: лишаємось на поточній версії
+  }
+}
+
 const nav = [
   { to: "/", label: "Головна", icon: Home, end: true },
   { to: "/search", label: "Пошук", icon: Search },
   { to: "/charts", label: "Чарти", icon: BarChart3 },
   { to: "/me/discover", label: "Для вас", icon: Compass },
   { to: "/me/taste", label: "Мій смак", icon: Sparkles },
+  { to: "/me/stats", label: "Статистика", icon: Headphones },
 ];
 
 function RailLink({ to, label, icon: Icon, end }: { to: string; label: string; icon: typeof Home; end?: boolean }) {
@@ -52,7 +70,12 @@ function SearchBox() {
   const navigate = useNavigate();
   const location = useLocation();
   const ref = useRef<HTMLInputElement>(null);
-  const [q, setQ] = useState(new URLSearchParams(location.search).get("q") ?? "");
+  const inUrl = new URLSearchParams(location.search).get("q") ?? "";
+  const [q, setQ] = useState(inUrl);
+  // Запит міг змінитися не звідси: кнопка жанру, «Назад» у браузері
+  useEffect(() => {
+    if (location.pathname === "/search") setQ(inUrl);
+  }, [location.pathname, inUrl]);
 
   // Клавіша «/» фокусує пошук з будь-якої сторінки (без анімації — дія часта)
   useEffect(() => {
@@ -92,6 +115,24 @@ function SearchBox() {
   );
 }
 
+/** Дзвіночок із кількістю нових сповіщень; перевіряємо щохвилини. */
+function Notices() {
+  const unread = useApp((s) => s.unread);
+  const check = useApp((s) => s.checkNotifications);
+  useEffect(() => {
+    void check();
+    const timer = setInterval(() => void check(), 60_000);
+    return () => clearInterval(timer);
+  }, [check]);
+  return (
+    <Link to="/me/notifications" className="relative grid h-10 w-10 shrink-0 place-items-center rounded-full text-ink-2 hover:bg-raised hover:text-ink"
+      aria-label={unread ? `Сповіщення, нових: ${unread}` : "Сповіщення"}>
+      <Bell size={20} aria-hidden="true" />
+      {unread > 0 && <span aria-hidden="true" className="num absolute right-0.5 top-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-accent px-1 text-[11px] font-semibold text-accent-ink">{unread > 9 ? "9+" : unread}</span>}
+    </Link>
+  );
+}
+
 export function AppShell() {
   const db = useDb();
   const problem = useApp((s) => s.problem);
@@ -111,6 +152,7 @@ export function AppShell() {
   // а React сприйняв би його як функцію очищення ефекту.
   useEffect(() => {
     window.scrollTo(0, 0);
+    void reloadIfOutdated();
   }, [pathname]);
 
   return (
@@ -132,7 +174,7 @@ export function AppShell() {
               <Avatar user={db.me} size={32} />
               <span className="min-w-0">
                 <span className="block truncate text-sm font-medium">{db.me.displayName}</span>
-                <span className="num block text-xs text-ink-3">{db.ratingsOf(db.me.id).length} оцінок</span>
+                <span className="num block text-xs text-ink-3">{count(db.ratingsOf(db.me.id).length, ["оцінка", "оцінки", "оцінок"])}</span>
               </span>
             </Link>
           ) : (
@@ -141,12 +183,16 @@ export function AppShell() {
         </div>
       </aside>
 
-      <div className="min-w-0 pb-20 md:pb-0">
+      <div className="min-w-0 overflow-x-clip pb-20 md:pb-0">
         <header className="sticky top-0 z-30 border-b border-line bg-ground/85 backdrop-blur-md">
           <div className="mx-auto flex h-16 max-w-[1180px] items-center gap-4 px-4 md:px-8">
             <Logo className="md:hidden" />
             <div className="hidden flex-1 md:block"><SearchBox /></div>
-            <Link to="/search" className="ml-auto text-ink-2 md:hidden" aria-label="Пошук"><Search size={20} /></Link>
+            <div className="ml-auto flex items-center gap-1">
+              <Link to="/search" className="grid h-10 w-10 place-items-center text-ink-2 md:hidden" aria-label="Пошук"><Search size={20} /></Link>
+              {signedIn && <Notices key={db.me.id} />}
+              <Link to="/settings" className="grid h-10 w-10 place-items-center text-ink-2 md:hidden" aria-label="Налаштування"><Settings size={20} /></Link>
+            </div>
           </div>
         </header>
         <main id="main" className="relative isolate mx-auto max-w-[1180px] px-4 py-8 md:px-8 md:py-10">
@@ -155,6 +201,7 @@ export function AppShell() {
         <Footer />
       </div>
 
+      <WarmLight />
       <Player />
 
       {/* Нижня навігація (телефон) */}
@@ -183,14 +230,24 @@ function Footer() {
   );
 }
 
-export function PageHeader({ title, children, actions }: { title: string; children?: ReactNode; actions?: ReactNode }) {
-  return (
-    <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h1 className="text-3xl font-semibold md:text-[40px] md:leading-[1.1]">{title}</h1>
-        {children && <p className="mt-2 max-w-[62ch] text-ink-2">{children}</p>}
-      </div>
-      {actions}
+/** Шапка сторінки зі світлом обкладинки: `glow` — чия обкладинка світить (типово своя для кожного розділу), `covers` — віяло праворуч. */
+export function PageHeader({ title, children, actions, glow, covers }: { title: string; children?: ReactNode; actions?: ReactNode; glow?: Album; covers?: Album[] }) {
+  const mine = useMyCovers();
+  const light = glow ?? covers?.[0] ?? mine[[...title].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % mine.length];
+  const text = (
+    <div className="min-w-0">
+      <h1 className="text-3xl font-semibold md:text-5xl md:leading-[1.05]">{title}</h1>
+      {children && <p className="mt-3 max-w-[62ch] text-ink-2">{children}</p>}
+      {covers && actions && <div className="mt-6">{actions}</div>}
     </div>
+  );
+  return (
+    <>
+      {light && <Backdrop key={light.id} album={light} page />}
+      <div className={cn("mb-8 flex justify-between gap-x-8 gap-y-4", covers ? "items-center" : "flex-wrap items-end")}>
+        {text}
+        {covers ? <CoverFan albums={covers} /> : actions}
+      </div>
+    </>
   );
 }

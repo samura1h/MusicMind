@@ -1,4 +1,4 @@
-"""Formulas (2.1)-(2.7) on examples computed by hand."""
+"""Formulas (2.1)-(2.8) on examples computed by hand."""
 
 from math import log, sqrt
 
@@ -41,5 +41,27 @@ def test_compatibility_2_6():
     assert full["pearson"] == pytest.approx(1.0) and full["score"] == pytest.approx(1.0)
 
 
+def test_recommendation_parts_2_7():
+    rarity = mm.tag_rarity({"a": [("rock", 100)], "b": [("rock", 100), ("doom", 100)], "c": []})
+    assert rarity == pytest.approx({"rock": log(2), "doom": log(3)})
+    # the rare genre outweighs the common one
+    taste = {"rock": 1.0, "doom": 1.0}
+    doom = mm.genre_similarity(taste, [("doom", 100)], rarity)
+    assert doom == pytest.approx(log(3) / sqrt(log(2) ** 2 + log(3) ** 2))
+    assert doom > mm.genre_similarity(taste, [("rock", 100)], rarity)
+    # 1 - (1 - 0.8 * 1) * (1 - 0.5 * 0.5)
+    assert mm.artist_similarity({"x": 0.8, "y": 0.5}, {"x": 4, "y": 2}) == pytest.approx(0.85)
+    assert mm.artist_similarity({"y": 0.5}, {"x": 4, "y": 2}) == pytest.approx(0.25)
+    assert mm.artist_similarity({}, {}) == 0
+
+
 def test_recommendation_2_7():
     assert mm.recommendation_score(1.0, 0.5, 4.0) == pytest.approx(0.5 + 0.15 + 0.16)
+
+
+def test_album_score_2_8():
+    assert mm.album_score(4, 0, 12, 0) == 4  # no songs rated: nothing changes
+    assert mm.album_score(4, 0, 0, 0) == 4  # the track list is unknown
+    assert mm.album_score(4, 3, 12, 5) == pytest.approx(4.125)  # a quarter of the songs: 1/8 of the way
+    assert mm.album_score(4, 12, 12, 2) == pytest.approx(3)  # all songs: half and half
+    assert 0.5 <= mm.album_score(0.5, 1, 1, 5) <= 5

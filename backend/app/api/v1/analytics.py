@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Query, Response
@@ -7,7 +7,7 @@ from sqlalchemy import select
 from app.core.deps import DB, CurrentUser
 from app.core.errors import not_found
 from app.models import User
-from app.services import analytics, report
+from app.services import analytics, listening, report
 
 router = APIRouter(tags=["analytics"])
 
@@ -20,6 +20,22 @@ async def my_profile(me: CurrentUser, db: DB):
 @router.get("/analytics/me/stats")
 async def my_stats(me: CurrentUser, db: DB, year: int | None = Query(None, ge=1900, le=2100)):
     return await analytics.year_stats(db, me.id, year or datetime.now(UTC).year)
+
+
+@router.get("/analytics/me/listening")
+async def my_listening(me: CurrentUser, db: DB, period: Literal["day", "week", "month", "year", "all"] = "month",
+                       tz: str = Query("Europe/Kyiv", max_length=64), day: date | None = None):
+    return await listening.stats(db, me.id, period, tz, day=day)
+
+
+@router.get("/analytics/me/streak")
+async def my_streak(me: CurrentUser, db: DB, tz: str = Query("Europe/Kyiv", max_length=64)):
+    return await listening.streak(db, me.id, tz)
+
+
+@router.get("/analytics/me/year")
+async def my_year(me: CurrentUser, db: DB, year: int | None = Query(None, ge=1900, le=2100)):
+    return await analytics.year_summary(db, me.id, year or datetime.now(UTC).year)
 
 
 @router.get("/analytics/compatibility/{username}")

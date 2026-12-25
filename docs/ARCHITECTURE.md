@@ -48,7 +48,7 @@ MusicBrainz і Last.fm — безкоштовні й без обмежень д�
 | [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API) `musicbrainz.org/ws/2` | Не потрібен | Обов'язковий заголовок User-Agent з назвою застосунку і контактом ([джерело](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting)); ≈1 запит/с з однієї IP; відповідь 503 при перевищенні; `fmt=json` | Пошук і картки артистів, release group (альбомів), релізів, записів (треків); MBID як головний ідентифікатор; дати, тип релізу, країна, трекліст |
 | [Cover Art Archive](https://wiki.musicbrainz.org/Cover_Art_Archive/API) `coverartarchive.org` | Не потрібен | Окремих лімітів немає | Обкладинки 250/500 px за MBID release group |
 | [Last.fm](https://www.last.fm/api/intro) `ws.audioscrobbler.com/2.0` | Безкоштовний API key (реєстрація) | Некомерційне використання ([ToS](https://www.last.fm/api/tos)); помилка 29 = перевищення частоти; тримаємо ≤ 5 запитів/с; обов'язкове посилання «дані Last.fm» на сторінках | `artist.getInfo`, `artist.getTopTags`, `artist.getSimilar`, `album.getInfo`, `album.getTopTags`, `tag.getTopAlbums`, `user.getRecentTracks`, `user.getTopArtists/Albums` (імпорт історії за ніком Last.fm, без OAuth) |
-| [Spotify Web API](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide) | Client ID (безкоштовно) + OAuth Authorization Code з PKCE | Власник застосунку — Premium; до 5 користувачів; `/search` максимум 10 результатів; масові запити `/tracks`, `/albums` повернули в грудні 2026 ([changelog](https://developer.spotify.com/documentation/web-api/references/changes/december-2026)) | `/me/top/artists`, `/me/top/tracks`, `/me/player/recently-played` для імпорту смаку; посилання «Слухати в Spotify» за ISRC/назвою |
+| [Spotify Web API](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide) | Client ID (безкоштовно) + OAuth Authorization Code з PKCE | Власник застосунку — Premium; фото профілю стає аватаркою; до 5 користувачів; `/search` максимум 10 результатів; масові запити `/tracks`, `/albums` повернули в грудні 2026 ([changelog](https://developer.spotify.com/documentation/web-api/references/changes/december-2026)) | `/me/top/artists`, `/me/top/tracks`, `/me/player/recently-played` для імпорту смаку; посилання «Слухати в Spotify» за ISRC/назвою |
 
 ### Рішення щодо Spotify «безкоштовно»
 
@@ -120,7 +120,7 @@ musicmind/
 
 ## 4. База даних
 
-PostgreSQL, 22 таблиці у 4 групах. Ключ кожного музичного об'єкта — внутрішній `id` (UUID), а MBID з MusicBrainz зберігається як унікальне поле, щоб один і той самий альбом не дублювався при повторному пошуку. Для п. 2.1 записки ER-діаграму малюємо в dbdiagram.io або DBeaver з цієї таблиці; якщо не влазить на аркуш — у Додаток.
+PostgreSQL, 27 таблиць у 4 групах. Ключ кожного музичного об'єкта — внутрішній `id` (UUID), а MBID з MusicBrainz зберігається як унікальне поле, щоб один і той самий альбом не дублювався при повторному пошуку. Для п. 2.1 записки ER-діаграму малюємо в dbdiagram.io або DBeaver з цієї таблиці; якщо не влазить на аркуш — у Додаток.
 
 ### Користувачі та доступ
 
@@ -135,8 +135,8 @@ PostgreSQL, 22 таблиці у 4 групах. Ключ кожного муз�
 
 | Таблиця | Ключові поля | Примітка |
 | --- | --- | --- |
-| `artists` | id, mbid (unique), name, sort\_name, type (person/group), country, begin\_year, end\_year, lastfm\_listeners, lastfm\_playcount, image\_url, fetched\_at | Наповнюється з MB + Last.fm |
-| `albums` | id, mbid (release group, unique), title, primary\_type (album/EP/single), secondary\_types\[\], first\_release\_date, release\_year, cover\_url, lastfm\_listeners, search\_vector (tsvector), fetched\_at | «Альбом» = release group |
+| `artists` | id, mbid (unique), name, sort\_name, type (person/group), country, begin\_year, end\_year, lastfm\_listeners, lastfm\_playcount, image\_url, fetched\_at | Наповнюється з MB + Last.fm; фото — з Deezer (порожній рядок означає «фото немає, більше не шукати») |
+| `albums` | id, mbid (release group, unique), title, primary\_type (album/EP/single), secondary\_types\[\], first\_release\_date, release\_year, cover\_url, lastfm\_listeners, search\_vector (tsvector), fetched\_at, main\_album\_id → albums, merge\_log (JSONB), keep\_separate | «Альбом» = release group. У видання main\_album\_id вказує на головний альбом, а merge\_log пам'ятає, що перенесено (алгоритм А6) |
 | `album_artists` | album\_id → albums, artist\_id → artists, position, join\_phrase | Багато-до-багатьох (фіти, колаборації) |
 | `tracks` | id, mbid (recording), album\_id → albums, title, position, disc\_number, length\_ms, isrc | Треклист канонічного релізу |
 | `tags` | id, name (unique, нормалізоване), is\_genre (bool) | Жанри/теги з Last.fm, фільтр шуму |
@@ -152,24 +152,29 @@ PostgreSQL, 22 таблиці у 4 групах. Ключ кожного муз�
 | `reviews` | id, user\_id, album\_id, rating\_id, title, body (≤ 10 000 симв.), is\_hidden, likes\_count, created\_at | Одна рецензія на альбом від користувача |
 | `review_likes` | user\_id, review\_id, created\_at | PK з двох полів |
 | `lists` / `list_items` | lists: id, user\_id, title, description, is\_public, is\_ranked; list\_items: list\_id, album\_id, position, note | Топи «Найкраще 2026» тощо |
-| `reports` | id, reporter\_id, review\_id, reason, status (open/resolved/rejected), resolved\_by, created\_at | Модерація |
+| `review_replies` | id, review\_id, user\_id, body (≤ 2 000 симв.), is\_hidden, created\_at | Відповіді до рецензій |
+| `rating_history` | id, user\_id, album\_id, score, rated\_at | Попередня оцінка альбому, якщо її змінили пізніше ніж через 10 хвилин |
+| `notifications` | id, user\_id, kind (rating/reply/release), actor\_id, album\_id, reply\_id, read\_at, created\_at | Одна подія — одне сповіщення (UNIQUE) |
+| `weekly_albums` | week (PK, понеділок), album\_id | Альбом тижня |
+| `reports` | id, reporter\_id, review\_id, reply\_id (nullable), reason, status (open/resolved/rejected), resolved\_by, created\_at | Модерація |
 
 ### Аналітика та службові
 
 | Таблиця | Ключові поля | Примітка |
 | --- | --- | --- |
 | `listens` | id, user\_id, artist\_id, album\_id (nullable), track\_title, played\_at, source (lastfm/spotify/manual) | UNIQUE(user\_id, played\_at, track\_title) — без дублів при повторному імпорті |
+| `listen_gaps` | id, user\_id, started\_at, ended\_at | Проміжки, за які Spotify міг віддати не всі прослуховування |
 | `taste_profiles` | user\_id (PK), tag\_vector (JSONB: тег → вага), diversity\_index, mainstream\_score, avg\_score, ratings\_count, computed\_at | Кеш розрахунків розділу 5 |
 | `import_jobs` | id, user\_id, provider, status (queued/running/done/failed), items\_total, items\_done, error, started\_at, finished\_at | Прогрес імпорту на фронті |
 | `api_request_log` | id, provider, endpoint, status\_code, duration\_ms, from\_cache, created\_at | Для адмін-статистики і тестування продуктивності |
 
 **Індекси:** `ratings(target_type, target_id)`, `ratings(user_id)`, `listens(user_id, played_at DESC)`, GIN на `albums.search_vector`, `album_tags(tag_id)`.
 
-**Агрегати альбому** (середня оцінка, кількість оцінок, зважений рейтинг) не зберігаються окремими колонками, а рахуються матеріалізованим поданням `album_stats`, яке оновлює worker раз на 10 хвилин і після кожної нової оцінки для цього альбому.
+**Агрегати альбому** (середня оцінка, кількість оцінок, зважений рейтинг) не зберігаються окремими колонками, а рахуються матеріалізованим поданням `album_stats` лише для головних альбомів, яке оновлює worker раз на 10 хвилин і після кожної нової оцінки для цього альбому.
 
 ## 5. Алгоритми і математична модель
 
-Математична модель — це те, що оцінюється в критерії на 50 балів ("якість та коректність побудованої математичної моделі"), тому в системі шість формул, кожна з яких реально використовується в коді й видна користувачу на екрані. Формули нумеруємо в межах розділу 2 записки, як вимагає методичка.
+Математична модель — це те, що оцінюється в критерії на 50 балів ("якість та коректність побудованої математичної моделі"), тому в системі вісім формул, кожна з яких реально використовується в коді й видна користувачу на екрані. Формули нумеруємо в межах розділу 2 записки, як вимагає методичка.
 
 ### 5.1. Зважений рейтинг альбому (Bayesian average)
 
@@ -237,11 +242,25 @@ S_{u,v} = 0.6 \cdot \frac{T_u \cdot T_v}{\|T_u\| \, \|T_v\|} + 0.4 \cdot \frac{1
 R_{u,a} = 0.5 \cdot \cos(T_u, W_a) + 0.3 \cdot Sim_{u,a} + 0.2 \cdot \frac{WR_a}{5} \qquad (2.7)
 ```
 
-де R (оцінка рекомендації) — за нею сортуємо кандидатів; cos(T, W) (жанрова схожість) — косинусна подібність профілю користувача і тегів альбому; Sim (схожість артиста) — максимальний коефіцієнт match з `artist.getSimilar` Last.fm між артистом альбому та 10 улюбленими артистами користувача; WR (зважений рейтинг) — з формули (2.1).
+де R (оцінка рекомендації) — за нею сортуємо кандидатів; cos(T, W) (жанрова схожість) — косинусна подібність профілю користувача і тегів альбому, де кожен жанр g в обох векторах помножено на рідкісність ln(1 + N / n_g) (N — кількість альбомів із жанрами, n_g — альбомів із жанром g), щоб загальні жанри на кшталт "rock" не робили поради однаковими для всіх; Sim (схожість артиста) = 1 − ∏(1 − match_f · w_f / w_max) за 10 улюбленими артистами f користувача, де match_f — схожість артиста альбому на f (Deezer), w_f — вага улюбленого артиста (сума оцінок і логарифмів прослуховувань його альбомів); WR (зважений рейтинг) — з формули (2.1).
 
 Кандидати: топ-альбоми Last.fm за 5 улюбленими жанрами (`tag.getTopAlbums`) + альбоми схожих артистів. Альбоми, які користувач уже оцінив, виключаються. У видачі не більше 2 альбомів одного артиста — щоб рекомендації не були однотипні.
 
-### 5.8. Основні алгоритми обробки даних
+### 5.8. Бал альбому з урахуванням пісень
+
+Крім альбому загалом, користувач може оцінити окремі пісні. Що більшу частину альбому оцінено, то сильніше пісні впливають на бал. Пісні без оцінки не враховуються.
+
+```latex
+s^{*}_{u,a} = s_{u,a} + \lambda \cdot \frac{k_{u,a}}{n_a} \cdot (\bar{t}_{u,a} - s_{u,a}) \qquad (2.8)
+```
+
+Якщо користувач не оцінив альбом, але оцінив щонайменше 80 % його пісень, система сама ставить альбому оцінку: середню пісень, округлену до 0,5 (`score_from_tracks`). Власну оцінку це правило ніколи не перезаписує.
+
+де s* (бал альбому) — значення, яке замість s підставляється у формули (2.1), (2.2), (2.6); s (оцінка) — оцінка, яку користувач поставив альбому загалом; k — скільки пісень альбому він оцінив; n — скільки пісень в альбомі; t̄ — середня його оцінок пісень; λ (вага пісень) = 0.5.
+
+Якщо не оцінено жодної пісні, k = 0 і s* = s. Якщо оцінено всі, бал дорівнює середньому між оцінкою альбому і середньою пісень. Приклад: альбом 4,0, оцінено 3 пісні з 12, усі на 5,0: s* = 4 + 0.5 · 3/12 · (5 − 4) = 4,125. Якщо альбом загалом не оцінено, самі пісні балу не створюють.
+
+### 5.9. Основні алгоритми обробки даних
 
 **А1. Пошук і "підтягування" альбому (lazy ingest):**
 
@@ -265,6 +284,18 @@ R_{u,a} = 0.5 \cdot \cos(T_u, W_a) + 0.3 \cdot Sim_{u,a} + 0.2 \cdot \frac{WR_a}
 
 **А5. Збереження оцінки:** перевірка кроку 0.5 → upsert у `ratings` → інвалідація кешу сторінки альбому → постановка в чергу перерахунку `album_stats` і профілю смаку.
 
+**А6. Видання одного альбому** (`services/editions.py`). «Californication (Deluxe Edition)» і «Californication (2014 Remaster)» — той самий альбом, тому оцінки мають рахуватися разом:
+
+1. Назва без позначки видання: прибираємо частини в дужках і після « - », у яких є deluxe, remaster(ed), expanded, anniversary, bonus, edition, reissue, mix.
+2. Два альбоми одного артиста — видання, якщо збігається MBID групи релізів або назва без позначки. Концертні записи, збірки, EP, сингли й ремікси не об'єднуються; дві однакові назви без позначок з різним MBID чи роком — різні альбоми.
+3. Головне видання: спершу без позначки в назві, далі з більшою кількістю оцінок, далі найраніше.
+4. Оцінки, рецензії, прослуховування й місця у списках переходять до головного альбому. Якщо людина оцінила обидва, рахується новіша оцінка, а давніша лишається при прихованому виданні. Оцінки пісень зіставляються за назвою пісні; бонусні пісні на бал не впливають.
+5. Що перенесено, записується в `merge_log`, тому модератор може роз'єднати видання без втрат. Та сама перевірка працює під час кожного імпорту.
+
+**А7. Сповіщення:** після оцінки їх отримують підписники, для яких альбом улюблений (власна оцінка від 4,5 або місце в «Топ 5»); після відповіді — автор рецензії; раз на добу worker питає в Deezer про нові альбоми артистів, яких людина слухає.
+
+**А8. Серія прослуховувань:** дати прослуховувань переводяться в часовий пояс людини; серія — дні поспіль, у яких є хоча б одне. Сьогоднішній день без музики серію ще не перериває.
+
 ## 6. REST API
 
 Усі маршрути під префіксом `/api/v1`, формат JSON, пагінація `?page=&size=` (макс. 50), помилки в єдиному форматі `{"error": {"code", "message"}}`. Swagger автоматично на `/docs` — скріншот йде в додатки записки. Доступ: Г — гість, К — авторизований користувач, М — модератор/адмін.
@@ -274,21 +305,31 @@ R_{u,a} = 0.5 \cdot \cos(T_u, W_a) + 0.3 \cdot Sim_{u,a} + 0.2 \cdot \frac{WR_a}
 | auth | `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me` | Г / К | Реєстрація, вхід, оновлення токена |
 | catalog | `GET /search?q=&type=album\|artist\|track` | Г | Пошук (алгоритм А1) |
 | catalog | `GET /albums/{id}`, `GET /albums/mbid/{mbid}`, `GET /albums/{id}/tracks` | Г | Сторінка альбому + статистика оцінок |
+| catalog | `GET /snapshot` | Г | Усе, що потрібно сторінкам: каталог, оцінки, списки. Без пісень і текстів рецензій |
+| catalog | `GET /albums/{id}/details` | Г | Пісні, рецензії та історія моєї оцінки; адреса видання відповідає головним альбомом |
+| catalog | `POST /albums/{id}/tracks` | К | Довантажити список пісень зі Spotify, а якщо там немає — з Deezer (один раз на альбом) |
 | catalog | `GET /artists/{id}`, `GET /artists/{id}/albums`, `GET /artists/{id}/similar` | Г | Сторінка артиста |
 | catalog | `GET /charts?period=all\|year\|month&genre=&year=` | Г | Чарт за зваженим рейтингом (2.1) |
+| integrations | `POST /integrations/spotify/history` | К | Прослуховування з файлів експорту Spotify (частинами до 2000): API віддає лише останні 50 треків |
+| users | `PUT /users/me/top` | К | Топ 5 альбомів і пісень для картки профілю; картку малює браузер і зберігає як PNG |
 | ratings | `PUT /ratings` (target\_type, target\_id, score), `DELETE /ratings/{id}`, `GET /users/{username}/ratings` | К / Г | Оцінити, змінити, видалити |
 | reviews | `GET /albums/{id}/reviews?sort=popular\|new`, `POST /reviews`, `PATCH /reviews/{id}`, `DELETE /reviews/{id}`, `POST /reviews/{id}/like`, `POST /reviews/{id}/report` | Г / К | Рецензії, лайки, скарги |
+| reviews | `GET/POST /reviews/{id}/replies`, `DELETE /replies/{id}`, `POST /replies/{id}/report`, `GET /users/{username}/reviews` | Г / К | Відповіді до рецензій |
+| users | `GET /notifications`, `POST /notifications/read` | К | Сповіщення |
 | lists | `GET /lists/{id}`, `POST /lists`, `PATCH /lists/{id}`, `PUT /lists/{id}/items` (порядок), `DELETE /lists/{id}` | Г / К | Списки та топи |
 | users | `GET /users/{username}`, `PATCH /users/me`, `POST /users/{username}/follow`, `DELETE /users/{username}/follow`, `GET /feed` | Г / К | Профіль, підписки, стрічка |
-| analytics | `GET /analytics/me/profile`, `GET /analytics/me/stats?year=`, `GET /analytics/compatibility/{username}`, `GET /recommendations` | К | Профіль смаку, статистика, сумісність, рекомендації |
+| analytics | `GET /analytics/me/profile`, `GET /analytics/me/stats?year=`, `GET /analytics/me/listening?period=day\|week\|month\|year\|all&tz=&day=`, `GET /analytics/compatibility/{username}`, `GET /recommendations`, `GET /analytics/me/streak?tz=`, `GET /analytics/me/year?year=` | К | Профіль смаку, статистика, сумісність, рекомендації, серія днів, підсумки року |
 | reports | `GET /analytics/me/report?year=&format=pdf\|csv` | К | Звіт "Мій музичний рік" (звітна форма) |
 | integrations | `POST /integrations/lastfm` (username), `GET /integrations/spotify/authorize`, `GET /integrations/spotify/callback`, `POST /integrations/{provider}/import`, `GET /import-jobs/{id}`, `DELETE /integrations/{provider}` | К | Підключення і імпорт |
 | admin | `GET /admin/reports`, `PATCH /admin/reports/{id}`, `PATCH /admin/reviews/{id}/hide`, `PATCH /admin/users/{id}/block`, `GET /admin/stats`, `GET /admin/api-health` | М | Модерація, статистика, стан API |
+| admin | `POST /admin/albums/{id}/merge`, `POST /admin/albums/{id}/split`, `PUT /admin/weekly`, `GET /admin/artists/{id}/photos`, `PUT /admin/artists/{id}/photo`, `PATCH /admin/replies/{id}/hide` | М | Видання, альбом тижня, фото артистів, відповіді |
 | system | `GET /health` | Г | Перевірка БД, Redis |
 
 **Безпека:** паролі bcrypt; rate limit на `/auth/login` (5 спроб за 15 хв); CORS лише для домену фронтенду; текст рецензій зберігається як plain text і екранується на фронті (захист від XSS); параметр `state` у Spotify OAuth (захист від CSRF).
 
 ## 7. Дизайн і екрани
+
+> Чинний вигляд описано в [DESIGN.md](../DESIGN.md); токени й компоненти нижче — початковий план. Таблиця екранів відповідає сайту.
 
 Концепція **«Вінілова ніч»**: темний інтерфейс за замовчуванням, де головне — обкладинки альбомів, а колір оцінки змінюється від червоного до зеленого. Фірмовий елемент — **кільце рейтингу** навколо числа (як доріжка платівки), заповнене пропорційно до оцінки. Є світла тема (перемикач у хедері), адаптивність від 360 px, контраст тексту ≥ 4.5:1 (WCAG AA).
 
@@ -318,14 +359,19 @@ R_{u,a} = 0.5 \cdot \cos(T_u, W_a) + 0.3 \cdot Sim_{u,a} + 0.2 \cdot \frac{WR_a}
 
 | Екран | Шлях | Зміст |
 | --- | --- | --- |
-| Головна | `/` | Гість: популярне цього тижня, свіжі рецензії, кнопка реєстрації. Користувач: стрічка друзів, рекомендації, «продовжи оцінювати» (альбоми з історії без оцінки) |
+| Головна | `/` | Гість: популярне цього тижня, свіжі рецензії, кнопка реєстрації. Користувач: стрічка друзів, рекомендації, підхід з 10 прослуханих альбомів (альбом загалом і кожна пісня), у кінці екран «Це все!». Оцінки пісень бачить лише автор; на бал альбому вони впливають за формулою (2.8) |
 | Пошук | `/search?q=` | Вкладки Альбоми / Артисти / Треки, фільтр за роком і типом, пошук під час вводу (debounce 300 мс) |
 | Альбом | `/album/:id` | Велика обкладинка з розмитим фоном у її кольорах, ScoreRing, гістограма оцінок, жанри, RatingInput, треклист з оцінками треків, рецензії, «Слухати в Spotify», атрибуція джерел |
 | Артист | `/artist/:id` | Дискографія по роках з рейтингами, схожі артисти, теги, слухачі Last.fm |
 | Чарти | `/charts` | Фільтри: період, жанр, рік; нумерований список за формулою (2.1) |
 | Профіль | `/u/:username` | Аватар, топ-4 альбоми, останні оцінки, списки, підписники, блок «Збіг смаку з вами: 84%» |
+| Статистика | `/me/stats` | Час прослуховування (за довжиною треків, `listens.duration_ms`), графіки за днями/місяцями, годинами й днями тижня, топ треків, артистів і альбомів, жанри за часом; серія днів з музикою і календар року; попередження про дні з неповними даними |
 | Мій смак | `/me/taste` | TasteRadar, різноманітність (2.4), мейнстримність (2.5), розподіл оцінок, десятиліття, активність по місяцях, топ артистів; кнопка звіту PDF/CSV |
-| Рекомендації | `/me/discover` | Картки з поясненням «бо ви високо оцінили X» / «бо ви слухаєте shoegaze», кнопки «Не цікаво» / «Хочу послухати» |
+| Для вас | `/me/discover` | Альбоми з бібліотеки Spotify: часті, нещодавні, збережені |
+| Рекомендації | `/me/taste` | Картки з поясненням «бо ви слухаєте shoegaze», фільтри за жанром, десятиліттям і «лише нові для мене артисти», кнопки «Не цікаво» / «Хочу послухати» |
+| Порівняння з другом | `/compare/:username` | Збіг смаку, спільні альбоми, найбільші розбіжності, що послухати разом |
+| Підсумки року | `/me/year` | Картки 1080×1920: альбом, артист, жанр і середній бал року; зберігаються як фото |
+| Сповіщення | `/me/notifications` | Оцінки друзів, відповіді на рецензії, нові альбоми |
 | Список | `/list/:id`, `/lists/new` | Перетягування для порядку (dnd-kit), нотатки до пунктів |
 | Налаштування | `/settings` | Профіль, пароль, тема, підключення Last.fm / Spotify, прогрес імпорту |
 | Адмін-панель | `/admin` | Скарги, користувачі, графік активності, стан зовнішніх API (час відповіді, частка кешу) |
@@ -341,10 +387,10 @@ R_{u,a} = 0.5 \cdot \cos(T_u, W_a) + 0.3 \cdot Sim_{u,a} + 0.2 \cdot \frac{WR_a}
 
 | Вид | Інструмент | Що перевіряємо | Ціль |
 | --- | --- | --- | --- |
-| Модульне (бекенд) | pytest | Формули (2.1)–(2.7) на ручно порахованих прикладах; обмежувач частоти; валідація оцінки | покриття services ≥ 80% |
+| Модульне (бекенд) | pytest | Формули (2.1)–(2.8) на ручно порахованих прикладах; обмежувач частоти; валідація оцінки | покриття services ≥ 80% |
 | Інтеграційне (API) | pytest + httpx + тестова PostgreSQL | Усі маршрути: коди відповідей, права доступу ролей, реакція на падіння MusicBrainz (503) | усі ендпоінти |
 | Модульне (фронтенд) | Vitest + Testing Library | RatingInput, ScoreRing, форми з валідацією | ключові компоненти |
-| E2E | Playwright | 5 сценаріїв: реєстрація → пошук → оцінка → рецензія; імпорт Last.fm; створення списку; модерація скарги; гість не може оцінити | всі проходять |
+| E2E | Playwright | 17 сценаріїв (перелік у test-results.md), серед них видання, відповіді й сповіщення, ширина 390 px | всі проходять |
 | Навантажувальне | Locust | 100 віртуальних користувачів: сторінка альбому, чарт, оцінка | p95 < 300 мс для даних з БД |
 | Кеш | журнал `api_request_log` | Час відкриття нового альбому vs з кешу, частка запитів з кешу | таблиця «до/після» |
 | Захищеність | вручну + pytest | Доступ без токена, чужа рецензія, XSS у тексті, перебір пароля | усе заблоковано |
@@ -367,7 +413,7 @@ R_{u,a} = 0.5 \cdot \cos(T_u, W_a) + 0.3 \cdot Sim_{u,a} + 0.2 \cdot \frac{WR_a}
 | 1.1. Аналіз інформаційних потреб та визначення предметної області | 4–5 с. | Як люди оцінюють музику; ролі; функціональні та нефункціональні вимоги; діаграма прецедентів UML; аналіз ризиків зовнішніх API; етапи розв'язання; посилання на ТЗ | Розділи 1, 2, 10 |
 | 1.2. Обґрунтування вибору засобів реалізації | 4–5 с. | Порівняльна таблиця аналогів (RateYourMusic, Album of the Year, Last.fm, Musicboard, MusicMind) за 8–10 критеріями; порівняння джерел даних (MusicBrainz vs Discogs vs Spotify); вибір стеку | Розділи 2, 3 |
 | 2.1. Проектування структури БД | 4–5 с. | Діаграма архітектури, ER-діаграма, опис кожного блоку схеми текстом (вимога методички), діаграма класів UML | Розділи 3, 4 |
-| 2.2. Розробка алгоритмів обробки даних | 5–6 с. | Математична модель (формули 2.1–2.7), загальний алгоритм роботи, блок-схеми А1–А5, діаграма послідовності імпорту, таблиця REST API | Розділи 5, 6 |
+| 2.2. Розробка алгоритмів обробки даних | 5–6 с. | Математична модель (формули 2.1–2.8), загальний алгоритм роботи, блок-схеми А1–А6, діаграма послідовності імпорту, таблиця REST API | Розділи 5, 6 |
 | 2.3. Проєктування веб-інтерфейсу | 3–4 с. | Схема структури інтерфейсу (карта сайту), дизайн-система, **перелік звітних форм** (звіт «Мій музичний рік» PDF, експорт оцінок CSV, адмін-звіт) з посиланням на додатки — це обов'язково за методичкою | Розділ 7 |
 | 3.1. Мінімальні технічні параметри | 1 с. | Сервер: 2 vCPU, 2 ГБ RAM, 10 ГБ SSD, Docker 24+; клієнт: браузер останніх 2 версій, екран від 360 px, інтернет | — |
 | 3.2. Порядок встановлення та налаштування | 1–2 с. | Клонування, `.env` (отримання ключа Last.fm, Client ID Spotify), `docker compose up`, міграції, seed | README |
@@ -455,7 +501,7 @@ R_{u,a} = 0.5 \cdot \cos(T_u, W_a) + 0.3 \cdot Sim_{u,a} + 0.2 \cdot \frac{WR_a}
 
 ## Правила коду
 - Шари бекенду: api/v1 (роутери, без логіки) -> services (вся логіка і формули) -> repositories (лише БД). integrations/ — лише HTTP до зовнішніх API.
-- Формули (2.1)-(2.7) — чисті функції в services/math_model.py з docstring, що називає номер формули; кожна має unit-тест з ручним прикладом.
+- Формули (2.1)-(2.8) — чисті функції в services/math_model.py з docstring, що називає номер формули; кожна має unit-тест з ручним прикладом.
 - MusicBrainz: User-Agent з env MB_USER_AGENT, не більше 1 запиту/с (токен-бакет у Redis, спільний для backend і worker), fmt=json.
 - Last.fm: ≤ 5 запитів/с, помилка 29 = чекати і повторити. Spotify вимикається SPOTIFY_ENABLED=false.
 - Усі зовнішні запити: таймаут 10 с, 3 повтори з експоненційною паузою, кеш у Redis, запис у api_request_log.

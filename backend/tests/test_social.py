@@ -1,0 +1,165 @@
+"""Replies, notifications, album of the week, rating history, year summary, streak and gaps."""
+
+from datetime import UTC, date, datetime, timedelta
+
+import respx
+from sqlalchemy import select, update
+
+from app.core.db import Session
+from app.models import Album, ExternalAccount, ListenGap, Rating, Role
+from app.repositories import ratings as ratings_repo
+from app.schemas import HistoryPlay
+from app.services import history, imports, listening, releases, weekly
+from tests.conftest import sign_up
+from tests.test_listening import add
+
+API = "/api/v1"
+NOW = datetime(2026, 12, 24, 12, tzinfo=UTC)
+
+
+async def rate(client, who, album, score):
+    body = {"target_type": "album", "target_id": album, "score": score}
+    answer = await client.put(f"{API}/ratings", json=body, headers=who["headers"])
+    assert answer.status_code == 200, answer.text
+
+
+async def test_replies_reports_and_notifications(client, album):
+    anna, boris, mod = await sign_up(client, "anna"), await sign_up(client, "boris"), await sign_up(
+        client, "marta", Role.moderator)
+    await rate(client, anna, album, 5)
+    review = (await client.post(f"{API}/reviews", json={"album_id": album, "body": "Слухаю щовечора вже місяць"},
+                                headers=anna["headers"])).json()
+    url = f"{API}/reviews/{review['id']}/replies"
+    assert (await client.post(url, json={"body": "Так"})).status_code == 401
+    assert (await client.post(url, json={"body": "   "}, headers=boris["headers"])).status_code == 422
+    reply = (await client.post(url, json={"body": "Згоден"}, headers=boris["headers"])).json()
+    await client.post(url, json={"body": "Дякую"}, headers=anna["headers"])  # own replies are not news
+
+    news = (await client.get(f"{API}/notifications", headers=anna["headers"])).json()
+    assert news["unread"] == 1
+    assert (news["items"][0]["kind"], news["items"][0]["text"]) == ("reply", "Згоден")
+    assert news["items"][0]["album"]["artist"] == "Slowdive"
+    await client.post(f"{API}/notifications/read", headers=anna["headers"])
+    assert (await client.get(f"{API}/notifications", headers=anna["headers"])).json()["unread"] == 0
+
+    one = f"{API}/replies/{reply['id']}"
+    assert (await client.delete(one, headers=anna["headers"])).status_code == 403
+    assert (await client.post(f"{one}/report", json={"reason": "спам"}, headers=anna["headers"])).status_code == 201
+    report = (await client.get(f"{API}/snapshot", headers=mod["headers"])).json()["reports"][0]
+    assert (report["replyId"], report["body"], report["authorId"]) == (reply["id"], "Згоден", boris["id"])
+    hide = f"{API}/admin/replies/{reply['id']}/hide"
+    assert (await client.patch(hide, json={"value": True}, headers=anna["headers"])).status_code == 403
+    await client.patch(hide, json={"value": True}, headers=mod["headers"])
+    assert [r["body"] for r in (await client.get(url)).json()] == ["Дякую"]
+    assert (await client.get(f"{API}/albums/{album}/details")).json()["reviews"][0]["replies"] == 1
+    assert (await client.get(f"{API}/users/anna/reviews")).json()[0]["body"].startswith("Слухаю")
+
+
+async def test_friend_rates_my_favourite_album(client, album):
+    anna, boris, clara = [await sign_up(client, n) for n in ("anna", "boris", "clara")]
+    for who in (anna, clara):
+        await client.post(f"{API}/users/boris/follow", headers=who["headers"])
+    await rate(client, anna, album, 5)
+    await rate(client, clara, album, 3)  # not a favourite
+    await rate(client, boris, album, 4)
+    await rate(client, boris, album, 2)  # a changed mind is not told twice
+    news = (await client.get(f"{API}/notifications", headers=anna["headers"])).json()
+    assert [(n["kind"], n["actor"]["username"], n["score"]) for n in news["items"]] == [("rating", "boris", 2)]
+    assert (await client.get(f"{API}/notifications", headers=clara["headers"])).json()["items"] == []
+
+
+async def test_rating_history(client, album):
+    me = await sign_up(client, "anna")
+    await rate(client, me, album, 3)
+    await rate(client, me, album, 3.5)  # corrected at once
+    async with Session() as db:
+        old = datetime(2026, 5, 1, tzinfo=UTC)
+        await db.execute(update(Rating).values(updated_at=old))
+        await db.commit()
+    await rate(client, me, album, 3.5)
+    async with Session() as db:
+        await db.execute(update(Rating).values(updated_at=old))
+        await db.commit()
+    await rate(client, me, album, 5)
+    url = f"{API}/albums/{album}/details"
+    assert (await client.get(url, headers=me["headers"])).json()["history"] == [{"score": 3.5, "date": "2026-05-01"}]
+    assert (await client.get(url)).json()["history"] == []
+
+
+async def test_album_of_the_week(client, album):
+    me, mod = await sign_up(client, "anna"), await sign_up(client, "marta", Role.moderator)
+    async with Session() as db:
+        await ratings_repo.refresh_album_stats(db)
+        assert (await weekly.current(db, NOW)) == {"albumId": album, "since": "2026-12-21"}
+        assert (await weekly.current(db, NOW + timedelta(days=2)))["albumId"] == album
+        assert await weekly.current(db, NOW + timedelta(days=7)) is None  # nothing new to choose
+    body = {"album_id": album}
+    assert (await client.put(f"{API}/admin/weekly", json=body, headers=me["headers"])).status_code == 403
+    assert (await client.put(f"{API}/admin/weekly", json=body, headers=mod["headers"])).status_code == 200
+    assert (await client.get(f"{API}/snapshot")).json()["weekly"]["albumId"] == album
+
+
+async def test_streak(client, album):
+    me = await sign_up(client, "anna")
+    await add(me["id"], album, *[(f"T{n}", NOW - timedelta(days=n), 1000, "spotify") for n in (1, 2, 5, 6, 7, 8)],
+              ("Top", NOW, 1000, "spotify_top"))
+    async with Session() as db:
+        s = await listening.streak(db, me["id"], "UTC", NOW)
+        assert (s["current"], s["longest"], s["today"]) == (2, 4, False)
+        assert len(s["days"]) == 365 and s["days"][-1] == {"date": "2026-12-24", "plays": 0}
+        assert (await listening.streak(db, me["id"], "UTC", NOW + timedelta(days=1)))["current"] == 0
+    assert (await client.get(f"{API}/analytics/me/streak", headers=me["headers"])).status_code == 200
+
+
+async def test_lost_plays_are_noted_until_a_file_covers_them(client, album):
+    me = await sign_up(client, "anna")
+    async with Session() as db:
+        account = ExternalAccount(user_id=me["id"], provider="spotify", external_username="a",
+                                  last_sync_at=NOW - timedelta(days=5))
+        db.add(account)
+        await db.commit()
+        plays = [{"played_at": NOW - timedelta(minutes=3 * n)} for n in range(50)]
+        await imports.note_gap(db, account, plays[:49])  # everything has fitted into the answer
+        assert await db.scalar(select(ListenGap)) is None
+        await imports.note_gap(db, account, plays)
+    await add(me["id"], album, ("Now", NOW, 1000, "spotify"))
+    async with Session() as db:
+        assert (await listening.stats(db, me["id"], "week", "UTC", NOW))["gaps"] == [
+            {"from": "2026-12-19", "to": "2026-12-24"}]
+        assert (await listening.stats(db, me["id"], "day", "UTC", NOW, date(2026, 12, 1)))["gaps"] == []
+        await history.save(db, me["id"], [HistoryPlay(artist="Slowdive", track="Alison", at=NOW - timedelta(days=3),
+                                                      ms=60_000)])
+        assert (await listening.stats(db, me["id"], "week", "UTC", NOW))["gaps"] == []
+
+
+async def test_year_summary(client, album):
+    me = await sign_up(client, "anna")
+    empty = (await client.get(f"{API}/analytics/me/year?year=2001", headers=me["headers"])).json()
+    assert (empty["albums"], empty["artists"], empty["genres"], empty["avgScore"]) == ([], [], [], 0)
+    await rate(client, me, album, 4.5)
+    year = datetime.now(UTC).year
+    await add(me["id"], album, ("Alison", datetime(year, 1, 5, tzinfo=UTC), 1000, "spotify"),
+              ("Old", datetime(year - 1, 1, 5, tzinfo=UTC), 1000, "spotify"))
+    s = (await client.get(f"{API}/analytics/me/year", headers=me["headers"])).json()
+    assert (s["ratings"], s["avgScore"], s["plays"]) == (1, 4.5, 1)
+    assert s["albums"][0]["title"] == "Souvlaki" and s["artists"][0]["name"] == "Slowdive"
+    assert s["genres"] == [{"tag": "shoegaze", "share": 1.0}]
+
+
+@respx.mock
+async def test_new_releases_of_favourite_artists(client, album):
+    me = await sign_up(client, "anna")
+    await rate(client, me, album, 5)
+    api = "https://api.deezer.com"
+    respx.get(f"{api}/search/artist").respond(json={"data": [{"id": 3, "name": "Slowdive"}]})
+    rows = [("Souvlaki", "1993-05-17", "album"), ("Souvlaki (Deluxe)", "2026-12-20", "album"),
+            ("New One", "2026-12-20", "album"), ("Song", "2026-12-20", "single"), ("Soon", "2027-02-01", "album"),
+            ("Unknown", "0000-00-00", "album")]
+    respx.get(f"{api}/artist/3/albums").respond(json={"data": [
+        {"title": t, "release_date": d, "record_type": kind} for t, d, kind in rows]})
+    async with Session() as db:
+        for _ in range(2):
+            await releases.check(db, NOW.date())
+        assert set(await db.scalars(select(Album.title))) == {"Souvlaki", "Souvlaki (Deluxe)", "New One"}
+    news = (await client.get(f"{API}/notifications", headers=me["headers"])).json()
+    assert [(n["kind"], n["album"]["title"]) for n in news["items"]] == [("release", "New One")]

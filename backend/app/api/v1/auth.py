@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 
 from app.core.deps import DB, CurrentUser
 from app.core.errors import AppError
-from app.core.rate_limiter import hit
+from app.core.rate_limiter import forget, hit
 from app.core.security import (
     REFRESH_TTL,
     create_access_token,
@@ -61,11 +61,13 @@ async def register(data: Register, db: DB, request: Request, response: Response)
 async def login(data: Login, db: DB, request: Request, response: Response):
     email = data.email.lower()
     client = request.client.host if request.client else "?"
-    if not await hit(f"login:{client}:{email}", 5, 15 * 60):
+    attempts = f"login:{client}:{email}"
+    if not await hit(attempts, 5, 15 * 60):
         raise AppError(429, "too_many_attempts", "Забагато спроб входу. Спробуйте за 15 хвилин")
     user = await db.scalar(select(User).where(func.lower(User.email) == email))
     if not user or not verify_password(data.password, user.password_hash):
         raise AppError(401, "bad_credentials", "Неправильний email або пароль")
+    await forget(attempts)  # only failed attempts count
     return await open_session(db, user, request, response)
 
 
