@@ -36,14 +36,16 @@ async def songs(ids: list[str], country: str) -> dict[str, dict]:
     return {str(r["trackId"]): r for r in data.get("results", []) if r.get("trackId") and r.get("trackName")}
 
 
-async def search(term: str, entity: str, country: str, limit: int) -> list[dict]:
+async def search(term: str, entity: str, country: str, limit: int, per_second: float | None = None) -> list[dict]:
     data = await request_json("apple", "https://itunes.apple.com/search", endpoint=f"search/{entity}", cache_ttl=DAY,
+                              per_second=per_second,
                               params={"term": term, "country": country, "media": "music", "entity": entity,
                                       "limit": limit})
     return data.get("results", [])
 
 
-async def artist_albums(artist_id: str, country: str) -> list[dict]:
+async def artist_albums(artist_id: str, country: str, per_second: float | None = None) -> list[dict]:
     data = await request_json("apple", "https://itunes.apple.com/lookup", endpoint="lookup/artist", cache_ttl=DAY,
+                              per_second=per_second,
                               params={"id": artist_id, "country": country, "entity": "album", "limit": 200})
     return [r for r in data.get("results", []) if r.get("wrapperType") == "collection"]

@@ -24,6 +24,14 @@ def is_live(title: str) -> bool:
     return bool(CONCERT.search(title))
 
 
+COLLECTION = re.compile(r"\b(greatest hits|best of|the best|the essential|anthology)\b", re.I)
+
+
+def is_collection(title: str) -> bool:
+    """Songs of other albums put together. Deezer often calls such a record an album."""
+    return bool(COLLECTION.search(title))
+
+
 def plain_name(name: str) -> str:
     """Undoes the decorative letter of "KoЯn"; other names stay as they are."""
     if LATIN.search(name.casefold()):

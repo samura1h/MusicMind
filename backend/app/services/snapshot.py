@@ -27,7 +27,7 @@ from app.models import (
 )
 from app.repositories import catalog as repo
 from app.repositories import ratings as ratings_repo
-from app.services import serialize, weekly
+from app.services import daily, serialize
 
 
 def is_moderator(user: User | None) -> bool:
@@ -45,10 +45,7 @@ async def _shared(db: AsyncSession) -> tuple[str, list[dict], dict[str, list[str
     track_counts = dict((await db.execute(select(Track.album_id, func.count()).group_by(Track.album_id))).all())
     ratings = list(await db.scalars(ratings_repo.shown_ratings(Rating)))
     values = await ratings_repo.all_values(db)
-    favorites: dict[str, list[str]] = {}
-    for r in sorted(ratings, key=lambda r: (-r.score, -r.updated_at.timestamp())):
-        if len(favorites.setdefault(r.user_id, [])) < 4:
-            favorites[r.user_id].append(r.target_id)
+    favorites = await repo.loved_albums(db)
     users = list(await db.scalars(select(User).order_by(User.created_at)))
     listens = await db.execute(select(Listen.user_id, Listen.album_id, func.count())
                                .where(Listen.album_id.is_not(None)).group_by(Listen.user_id, Listen.album_id))
@@ -86,9 +83,10 @@ async def build(db: AsyncSession, me: User | None) -> str:
     integrations = {"lastfm": {"enabled": lastfm.enabled()}}
     mine, following, reports, track_ratings = None, [], [], []
     picked: list[str] = []
+    advised: list[str] = []
     connected: set[str] = set()  # shown to signed-in users only
     if me:
-        mine = serialize.user(me, favorites.get(me.id)) | {"email": me.email}
+        mine = serialize.me(me, favorites.get(me.id))
         for account in await db.scalars(select(ExternalAccount).where(ExternalAccount.user_id == me.id)):
             integrations[account.provider] |= {
                 "connected": True, "username": account.external_username,
@@ -98,6 +96,7 @@ async def build(db: AsyncSession, me: User | None) -> str:
             select(Rating.id, Rating.target_id, Track.album_id, Rating.score).join(Track, Track.id == Rating.target_id)
             .where(Rating.user_id == me.id, Rating.target_type == "track"))]
         picked = [a.id for a in await repo.picked_artists(db, me.id)]
+        advised = sorted(await repo.advised_albums(db, me.id))
         connected = set(await db.scalars(select(ExternalAccount.user_id)))
     if is_moderator(me):
         rows = await db.execute(
@@ -113,7 +112,8 @@ async def build(db: AsyncSession, me: User | None) -> str:
         "me": mine, "users": [u | {"connected": u["id"] in connected} for u in users],
         "reviews": [{"id": i, "userId": u, "albumId": a, "date": at.date().isoformat()} for i, u, a, at in reviews],
         "lists": [serialize.music_list(x, items.get(x.id, [])) for x in lists],
-        "reports": reports, "following": following, "weekly": await weekly.current(db, me.id if me else None),
-        "trackRatings": track_ratings, "favouriteArtists": picked, "integrations": integrations,
+        "reports": reports, "following": following, "daily": await daily.current(db, me.id if me else None),
+        "trackRatings": track_ratings, "favouriteArtists": picked, "advised": advised,
+        "integrations": integrations,
     }
     return f"{json.dumps(own, ensure_ascii=False, separators=(',', ':'))[:-1]},{shared}}}"

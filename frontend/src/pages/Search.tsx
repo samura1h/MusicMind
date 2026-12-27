@@ -68,7 +68,7 @@ export default function SearchPage() {
           {!tab && <Nothing q={q} />}
           {tab === "albums" && (
             <div className="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-3 lg:grid-cols-5">
-              {res.albums.map((a) => <AlbumCard key={a.id} album={a} rating={db.stats(a.id).shown} mine={db.myValue(a.id)} />)}
+              {res.albums.map((a) => <AlbumCard key={a.id} album={a} rating={db.stats(a.id).avg} mine={db.myValue(a.id)} />)}
             </div>
           )}
           {tab === "artists" && <ArtistGrid artists={res.artists} />}

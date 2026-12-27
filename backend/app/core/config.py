@@ -16,6 +16,12 @@ class Settings(BaseSettings):
     lastfm_api_key: str = ""
     frontend_url: str = "http://127.0.0.1:8080"
     mb_user_agent: str = "MusicMind/1.0 (your-email@example.com)"
+    # letters with links for a new password; without a host the site cannot send them
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
     seed_password: str = "musicmind-demo"
     seed_demo: bool = True  # made-up accounts and ratings in an empty database
 

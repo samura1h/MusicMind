@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { GitCompareArrows, ListMusic } from "lucide-react";
+import { GitCompareArrows, Heart, ListMusic, Star } from "lucide-react";
 import { api } from "@/api/client";
 import { albumsById, useDb } from "@/api/db";
 import type { Review } from "@/api/types";
@@ -14,7 +14,7 @@ import { Avatar, Button, EmptyState, Segmented, Skeleton } from "@/components/ui
 import { count, date, percent } from "@/lib/format";
 import NotFound from "./NotFound";
 
-type Tab = "ratings" | "reviews" | "lists";
+type Tab = "ratings" | "loved" | "reviews" | "lists";
 
 export default function ProfilePage() {
   const { username = "" } = useParams();
@@ -26,6 +26,7 @@ export default function ProfilePage() {
 
   const isMe = user.id === db.me.id;
   const ratings = db.ratingsOf(user.id).slice().sort((a, b) => b.score - a.score);
+  const loved = user.favorites.filter((id) => albumsById.has(id));
   const reviews = db.reviews.filter((r) => r.userId === user.id);
   const lists = db.lists.filter((l) => l.userId === user.id);
   const compat = isMe || !db.signedIn ? null : db.compat(db.me.id, user.id);
@@ -70,20 +71,21 @@ export default function ProfilePage() {
 
       <TopCard key={user.id} user={user} isMe={isMe} />
 
-      {/* Без власного топу показуємо альбоми з найвищими оцінками */}
-      {user.favorites.length > 0 && !user.top?.albums.length && <section aria-labelledby="fav" className="mt-10">
-        <h2 id="fav" className="mb-4 text-xl font-semibold">Улюблені</h2>
-        <div className="grid grid-cols-2 gap-5 sm:grid-cols-4">
-          {user.favorites.map((id) => <AlbumCard key={id} album={albumsById.get(id)!} />)}
-        </div>
-      </section>}
-
       <div className="mt-12">
         <Segmented<Tab> label="Розділ профілю" value={tab} onChange={setTab} options={[
-          { value: "ratings", label: "Оцінки" }, { value: "reviews", label: "Рецензії" }, { value: "lists", label: "Списки" },
+          { value: "ratings", label: "Оцінені" }, { value: "loved", label: "Улюблені" }, { value: "reviews", label: "Рецензії" }, { value: "lists", label: "Списки" },
         ]} />
         <div className="mt-6">
-          {tab === "ratings" && (
+          {tab === "ratings" && !ratings.length && <EmptyState icon={<Star size={22} />} title="Оцінених альбомів ще немає" />}
+          {tab === "loved" && !loved.length && (
+            <EmptyState icon={<Heart size={22} />} title="Улюблених альбомів ще немає">{isMe && "Натисніть «Додати до улюблених» на сторінці альбому."}</EmptyState>
+          )}
+          {tab === "loved" && loved.length > 0 && (
+            <div className="grid grid-cols-3 gap-x-4 gap-y-6 sm:grid-cols-4 lg:grid-cols-6">
+              {loved.map((id) => <AlbumCard key={id} album={albumsById.get(id)!} rating={db.valueOf(user.id, id)} />)}
+            </div>
+          )}
+          {tab === "ratings" && ratings.length > 0 && (
             <div className="grid grid-cols-3 gap-x-4 gap-y-6 sm:grid-cols-4 lg:grid-cols-6">
               {ratings.map((r) => <AlbumCard key={r.albumId} album={albumsById.get(r.albumId)!} rating={r.score} />)}
             </div>

@@ -32,7 +32,8 @@ async def test_missing_albums_are_added_once(client, album):
     albums.respond(json={"data": [
         item("Souvlaki", "1993"), item("Souvlaki (Deluxe Edition)", "2005"), item("Pygmalion"),
         item("Just for a Day", "1991"), item("Live at the BBC"), item("Pygmalion (Live)"),
-        item("Morningrise", kind="ep"), item("Star Roving", kind="single"), item("Best", kind="compile")]})
+        item("Morningrise", kind="ep"), item("Star Roving", kind="single"), item("Best", kind="compile"),
+        item("Greatest Hits"), item("The Best Of Slowdive")]})
     assert (await client.post(url, headers=me["headers"])).json() == {"added": 2}
     calls = albums.call_count
     assert (await client.post(url, headers=me["headers"])).json() == {"added": 0}

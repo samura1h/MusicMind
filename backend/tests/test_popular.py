@@ -7,12 +7,13 @@ from sqlalchemy import select, update
 
 from app.core.config import get_settings
 from app.core.db import Session
-from app.models import Album
-from app.services import discovery, popularity
+from app.models import Album, AlbumArtist
+from app.services import analytics, discovery, popularity
 from tests.conftest import sign_up
 from tests.test_personal_advice import advised, catalogue, rate
 
 WS = "https://ws.audioscrobbler.com/2.0/"
+DEEZER = "https://api.deezer.com"
 STAR = "https://lastfm.freetls.fastly.net/i/u/300x300/2a96cbd8b46e442fc41c2b86b821562f.png"
 
 
@@ -84,3 +85,27 @@ async def test_without_the_key_nothing_is_asked(client):
     me = await sign_up(client, "anna")
     async with Session() as db:
         assert await discovery.add_popular(db, me["id"]) == [] and await popularity.load_missing(db) == 0
+
+
+@respx.mock
+async def test_without_the_key_fans_on_deezer_are_the_popularity(client, album):
+    me = await sign_up(client, "anna")
+    await rate(client, me, {album: 4})
+    async with Session() as db:
+        assert (await analytics.taste(db, me["id"]))["mainstream"] is None  # nothing is measured yet
+    respx.get(f"{DEEZER}/search/artist").respond(json={"data": [{"id": 7, "name": "Slowdive", "nb_fan": 5}]})
+    route = respx.get(f"{DEEZER}/artist/7/albums").respond(json={"data": [
+        {"id": 1, "title": "Souvlaki", "fans": 300}, {"id": 2, "title": "Souvlaki (Deluxe Edition)", "fans": 9000},
+        {"id": 3, "title": "Souvlaki (Live)", "fans": 90_000}]})
+    async with Session() as db:
+        artist = await db.scalar(select(AlbumArtist.artist_id).where(AlbumArtist.album_id == album))
+        db.add_all([Album(id="small", title="Small", deezer_fans=9),
+                    Album(id="huge", title="Huge", deezer_fans=9_000_000),
+                    Album(id="lost", title="Lost")])
+        db.add(AlbumArtist(album_id="lost", artist_id=artist, position=0))
+        await db.commit()
+        assert await popularity.load_missing(db) == 1
+        assert (await db.get(Album, album)).deezer_fans == 9000  # the best known edition, not the concert
+        assert await popularity.load_missing(db) == 0
+        assert route.call_count == 1
+        assert (await analytics.taste(db, me["id"]))["mainstream"] == pytest.approx(0.5)

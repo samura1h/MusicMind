@@ -66,12 +66,13 @@ export function Recommendations() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <Link to={`/album/${r.album.id}`} className="block truncate text-[17px] font-semibold hover:text-accent">{r.album.title}</Link>
-                      <Link to={`/artist/${r.album.artistId}`} className="block truncate text-ink-2 hover:text-ink">{artistOf(r.album).name} · <span className="num">{year(r.album.year)}</span>{r.album.tags[0] && ` · ${r.album.tags[0].tag}`}</Link>
+                      <Link to={`/artist/${r.album.artistId}`} className="block truncate text-ink-2 hover:text-ink">{artistOf(r.album).name}</Link>
+                      <p className="truncate text-sm text-ink-3"><span className="num">{year(r.album.year)}</span>{r.album.tags[0] && ` · ${r.album.tags[0].tag}`}</p>
                     </div>
-                    {db.stats(r.album.id).count > 0 && <ScoreBadge value={db.stats(r.album.id).shown} size="sm" />}
+                    {db.stats(r.album.id).count > 0 && <ScoreBadge value={db.stats(r.album.id).avg} size="sm" />}
                   </div>
                   <p className="mt-2 text-sm text-ink-2">{r.why[0].toUpperCase() + r.why.slice(1)}</p>
-                  <p className="num mt-1 text-xs text-ink-3">Збіг з вашими жанрами {percent(r.genre)}{r.album.lastfmListeners > 0 && ` · ${count(r.album.lastfmListeners, ["слухач", "слухачі", "слухачів"])} на Last.fm`}</p>
+                  <p className="num mt-1 text-xs text-ink-3">Збіг з вашими жанрами {percent(r.genre)}{r.album.listeners > 0 && ` · ${count(r.album.listeners, ["слухач", "слухачі", "слухачів"])}`}</p>
                   <div className="mt-auto flex flex-wrap gap-1 pt-3">
                     <Button size="sm" aria-pressed={saved} onClick={() => { toggleWant(r.album.id); toast(saved ? "Прибрано зі списку" : "Додано до «Хочу послухати»"); }}>
                       {saved ? <BookmarkCheck size={15} /> : <Bookmark size={15} />} Хочу послухати

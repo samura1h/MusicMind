@@ -50,7 +50,7 @@ function Tiles({ families, albums, byRating }: { families: string[]; albums: Map
   );
 }
 
-const ratedFirst = (db: Db) => (a: Album, b: Album) => db.stats(b.id).count - db.stats(a.id).count || db.stats(b.id).shown - db.stats(a.id).shown;
+const ratedFirst = (db: Db) => (a: Album, b: Album) => db.stats(b.id).count - db.stats(a.id).count || db.stats(b.id).avg - db.stats(a.id).avg;
 
 /** Групи жанрів: спершу ті, які людина вибрала. */
 export function GenreTiles() {
@@ -121,7 +121,7 @@ export function GenreAlbums({ family }: { family: string }) {
           </div>
           {tab === "albums" ? (
             <div className="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-3 lg:grid-cols-5">
-              {found.slice(0, shown).map((a) => <AlbumCard key={a.id} album={a} rating={db.stats(a.id).shown} mine={db.myValue(a.id)} />)}
+              {found.slice(0, shown).map((a) => <AlbumCard key={a.id} album={a} rating={db.stats(a.id).avg} mine={db.myValue(a.id)} />)}
             </div>
           ) : <ArtistGrid artists={artists.slice(0, shown)} />}
           {(tab === "albums" ? found : artists).length > shown && <div className="mt-8 flex justify-center"><Button onClick={() => setShown(shown + PAGE)}>Показати ще</Button></div>}

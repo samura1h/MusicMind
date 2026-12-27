@@ -10,6 +10,7 @@ import ArtistPage from "@/pages/Artist";
 import SearchPage from "@/pages/Search";
 import ListPage from "@/pages/ListPage";
 import AuthPage from "@/pages/Auth";
+import { ForgotPage, ResetPage } from "@/pages/Password";
 import NotFound from "@/pages/NotFound";
 import { Boot } from "@/components/Boot";
 
@@ -22,6 +23,8 @@ const page = (load: () => Promise<{ default: ComponentType }>) => {
 const router = createBrowserRouter([
   { path: "/login", element: <AuthPage mode="login" /> },
   { path: "/register", element: <AuthPage mode="register" /> },
+  { path: "/forgot", element: <ForgotPage /> },
+  { path: "/reset", element: <ResetPage /> },
   {
     element: <AppShell />,
     children: [

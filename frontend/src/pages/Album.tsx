@@ -8,7 +8,7 @@ import { AlbumRating, QuickRate, useRate } from "@/components/AlbumRating";
 import { AlbumTools, Editions } from "@/components/Editions";
 import { RatingHistory } from "@/components/RatingHistory";
 import { ArtistPhoto } from "@/components/ArtistPhoto";
-import { HeartButton } from "@/components/HeartButton";
+import { AlbumHeart, HeartButton } from "@/components/HeartButton";
 import { Backdrop } from "@/components/Backdrop";
 import { Sleeve } from "@/components/Sleeve";
 import { AddToList } from "@/components/AddToList";
@@ -112,6 +112,7 @@ function AlbumView({ albumId }: { albumId: string }) {
             <Button onClick={() => { toggleWant(album.id); toast(want ? "Прибрано зі «Хочу послухати»" : "Додано до «Хочу послухати»"); }} aria-pressed={want}>
               {want ? <BookmarkCheck size={17} className="text-accent" /> : <Bookmark size={17} />} Хочу послухати
             </Button>
+            <AlbumHeart album={album} label />
             <AddToList albumId={album.id} />
           </div>
         </div>
@@ -160,7 +161,7 @@ function AlbumView({ albumId }: { albumId: string }) {
                 <h2 id="crowd" className="font-semibold">Рейтинг MusicMind</h2>
                 <p className="num text-sm text-ink-2">{stats.count > 0 ? <>середня {decimal(stats.avg)} · {count(stats.count, ["оцінка", "оцінки", "оцінок"])}</> : "Ваша оцінка буде першою"}</p>
               </div>
-              {stats.count > 0 && <ScoreBadge value={stats.shown} label={`Рейтинг MusicMind ${decimal(stats.shown)}`} />}
+              {stats.count > 0 && <ScoreBadge value={stats.avg} label={`Рейтинг MusicMind ${decimal(stats.avg)}`} />}
             </div>
             <Waveform distribution={stats.distribution} mine={mine} />
           </section>

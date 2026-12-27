@@ -57,6 +57,7 @@ class User(Base):
     display_name: Mapped[str] = mapped_column(String(80))
     avatar_url: Mapped[str | None]
     bio: Mapped[str] = mapped_column(String(300), default="")
+    birth_date: Mapped[date | None]  # optional and shown to the person only
     # {"albums": [album id], "songs": [{id, title, artist, coverUrl}]}, at most five of each
     top: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     role: Mapped[Role] = mapped_column(Enum(Role, name="role"), default=Role.user)
@@ -123,6 +124,21 @@ class FavouriteArtist(Base):
     position: Mapped[int]
 
 
+class FavouriteAlbum(Base):
+    """The heart on an album. A rating alone does not make a favourite."""
+    __tablename__ = "favourite_albums"
+    user_id: Mapped[str] = fk("users.id", primary_key=True)
+    album_id: Mapped[str] = fk("albums.id", primary_key=True, index=True)
+    created_at: Mapped[datetime] = created()
+
+
+class AdvisedAlbum(Base):
+    """The catalogue is shared, but an album is recommended only to the people it was found for."""
+    __tablename__ = "advised_albums"
+    user_id: Mapped[str] = fk("users.id", primary_key=True)
+    album_id: Mapped[str] = fk("albums.id", primary_key=True, index=True)
+
+
 class Album(Base):
     __tablename__ = "albums"
     __table_args__ = (Index("ix_albums_search", "search_vector", postgresql_using="gin"),)
@@ -135,8 +151,10 @@ class Album(Base):
     release_year: Mapped[int | None]
     cover_url: Mapped[str | None]
     lastfm_listeners: Mapped[int] = mapped_column(default=0)
+    deezer_fans: Mapped[int] = mapped_column(default=0, server_default="0")  # used when there is no Last.fm key
     search_vector: Mapped[str | None] = mapped_column(TSVECTOR)
     fetched_at: Mapped[datetime | None]
+    original_checked_at: Mapped[datetime | None]  # when the first release date was looked up
     # another edition of the same album ("Deluxe", "Remastered"): only the main one is shown and rated
     main_album_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("albums.id", ondelete="SET NULL"), index=True)
@@ -261,25 +279,25 @@ class Notification(Base):
                       Index("ix_notifications_user_time", "user_id", "created_at"))
     id: Mapped[str] = pk()
     user_id: Mapped[str] = fk("users.id")
-    kind: Mapped[str] = mapped_column(String(16))  # rating, reply, release
+    kind: Mapped[str] = mapped_column(String(16))  # rating, reply, release, round
     actor_id: Mapped[str | None] = fk("users.id", nullable=True)
-    album_id: Mapped[str] = fk("albums.id")
+    album_id: Mapped[str | None] = fk("albums.id", nullable=True)  # none for a new round
     reply_id: Mapped[str | None] = fk("review_replies.id", nullable=True)
     read_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = created()
 
 
-class WeeklyAlbum(Base):
-    __tablename__ = "weekly_albums"
-    week: Mapped[date] = mapped_column(primary_key=True)  # its Monday
+class DailyAlbum(Base):
+    __tablename__ = "daily_albums"
+    day: Mapped[date] = mapped_column(primary_key=True)
     album_id: Mapped[str] = fk("albums.id")
 
 
-class PersonalWeekly(Base):
-    """Album of the week of one person, chosen by their genres."""
-    __tablename__ = "personal_weekly_albums"
+class PersonalDaily(Base):
+    """Album of the day of one person, chosen by their genres."""
+    __tablename__ = "personal_daily_albums"
     user_id: Mapped[str] = fk("users.id", primary_key=True)
-    week: Mapped[date] = mapped_column(primary_key=True)
+    day: Mapped[date] = mapped_column(primary_key=True)
     album_id: Mapped[str] = fk("albums.id", index=True)
 
 

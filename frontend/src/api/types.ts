@@ -39,7 +39,8 @@ export interface Album {
   tags: TagWeight[];
   trackCount: number; // самі пісні приходять з деталями альбому
   editions: Edition[]; // приховані видання цього ж альбому
-  lastfmListeners: number;
+  /** Слухачі на Last.fm або, без його ключа, шанувальники на Deezer; 0 — не виміряно. */
+  listeners: number;
 }
 
 export interface Edition {
@@ -66,7 +67,7 @@ export interface User {
   avatarUrl?: string | null;
   lastfmUsername?: string;
   top?: { albums: ID[]; songs: Song[] }; // вибрані вручну для картки
-  favorites: ID[]; // топ-4 альбоми профілю
+  favorites: ID[]; // альбоми з сердечком, найновіші перші
   blocked?: boolean;
   connected?: boolean; // connected Last.fm; sent to signed-in users only
 }
@@ -118,11 +119,11 @@ export interface AlbumDetails {
 
 export interface Notification {
   id: ID;
-  kind: "rating" | "reply" | "release";
+  kind: "rating" | "reply" | "release" | "round";
   date: string;
   read: boolean;
   actor: { username: string; displayName: string } | null;
-  album: { id: ID; title: string; coverUrl: string | null; artist: string };
+  album: { id: ID; title: string; coverUrl: string | null; artist: string } | null;
   score: number | null;
   text: string | null;
 }
@@ -158,9 +159,6 @@ export interface Report {
 export interface AlbumStats {
   avg: number;
   count: number;
-  weighted: number;
-  /** What the UI shows: 0 until the album has at least one rating. */
-  shown: number;
   distribution: number[]; // 10 кошиків: 0.5, 1.0 … 5.0
 }
 
@@ -173,7 +171,7 @@ export interface Integration {
 
 /** Відповідь GET /api/v1/snapshot. */
 export interface Snapshot {
-  me: (User & { email: string }) | null;
+  me: (User & { email: string; birthDate: string | null }) | null;
   albums: Album[];
   artists: Artist[];
   users: User[];
@@ -184,10 +182,12 @@ export interface Snapshot {
   reports: Report[];
   following: ID[];
   /** personal — дібраний за жанрами людини; інакше спільний, його бачать гості. */
-  weekly: { albumId: ID; since: string; personal: boolean } | null;
+  daily: { albumId: ID; since: string; personal: boolean } | null;
   /** Мої оцінки окремих пісень. */
   trackRatings: { id: ID; trackId: ID; albumId: ID; score: number }[];
   /** Виконавці, яких я вибрав як улюблених. */
   favouriteArtists: ID[];
+  /** Альбоми, знайдені саме для мене: радимо лише з них. Порожньо, доки пошуку ще не було. */
+  advised: ID[];
   integrations: { lastfm: Integration };
 }

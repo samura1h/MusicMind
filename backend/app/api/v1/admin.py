@@ -18,8 +18,8 @@ from app.models import (
     Role,
     User,
 )
-from app.schemas import Flag, MergeIn, PhotoIn, ReportDecision, WeeklyIn
-from app.services import editions, weekly
+from app.schemas import DailyIn, Flag, MergeIn, PhotoIn, ReportDecision
+from app.services import daily, editions
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -88,10 +88,10 @@ async def split_album(album_id: str, mod: Moderator, db: DB):
     return {"id": album_id}
 
 
-@router.put("/weekly")
-async def put_weekly(data: WeeklyIn, mod: Moderator, db: DB):
+@router.put("/daily")
+async def put_daily(data: DailyIn, mod: Moderator, db: DB):
     album = await editions.root(db, await _album(db, data.album_id))
-    await weekly.put(db, album.id)
+    await daily.put(db, album.id)
     return {"albumId": album.id}
 
 

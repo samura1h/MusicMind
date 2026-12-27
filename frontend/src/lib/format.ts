@@ -34,6 +34,9 @@ export function duration(ms: number) {
 export const date = (iso: string) =>
   new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "long" }).format(new Date(iso));
 
+export const time = (iso: string) =>
+  new Intl.DateTimeFormat("uk-UA", { hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
+
 /** З роком: для історії, що тягнеться довше за рік. */
 export const fullDate = (iso: string) =>
   new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "short", year: "numeric" }).format(new Date(iso));

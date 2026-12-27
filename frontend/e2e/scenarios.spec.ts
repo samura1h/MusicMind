@@ -47,6 +47,18 @@ test("реєстрація → пошук → оцінка → рецензія"
   await expect(page.getByLabel("Мої оцінки в цифрах")).toContainText("Альбомів оцінено1");
   const genres = page.locator("section", { has: page.getByRole("heading", { name: "Оцінки за жанрами" }) });
   await expect(genres.getByRole("listitem")).toHaveText(["Інді1сер. 5,0"]);
+  // Дата народження необов'язкова: її можна додати тут, а прибрати в налаштуваннях
+  const life = page.getByRole("region", { name: "Музика вашого життя" });
+  await life.getByLabel("Дата народження").fill("1999-05-04");
+  await life.getByRole("button", { name: "Зберегти" }).click();
+  await expect(life).toContainText("До вас");
+  await page.goto("/settings");
+  await expect(page.getByLabel("Дата народження")).toHaveValue("1999-05-04");
+  await page.getByLabel("Дата народження").fill("");
+  await page.getByRole("button", { name: "Зберегти", exact: true }).click();
+  await expect(page.getByText("Профіль збережено")).toBeVisible();
+  await page.goto("/me/taste");
+  await expect(life.getByRole("button", { name: "Зберегти" })).toBeVisible();
 });
 
 test("після реєстрації вибираємо жанр і виконавців, і з'являються поради", async ({ page }) => {
@@ -397,6 +409,7 @@ test("10 альбомів з піснями, а потім екран «Це в�
     scores.set(body.target_id, body.score);
     return route.fulfill({ json: {} });
   });
+  await page.clock.install({ time: new Date("2026-12-24T09:00:00Z") });
   await page.goto("/");
   await expect(page.getByText("Альбом 1 з 10")).toBeVisible();
   // Пісні: 5 і 4 дають альбому 4,5
@@ -453,7 +466,9 @@ test("10 альбомів з піснями, а потім екран «Це в�
   await expect(page.getByText("Альбом 10 з 10")).toBeVisible();
   await page.getByRole("button", { name: "Завершити" }).click();
   await expect(page.getByRole("link", { name: /ваш бал 4,3$/ })).toHaveCount(10); // підсумковий бал, а не «5,0» зі шкали
-  await page.getByRole("button", { name: "Оцінити ще" }).click();
+  const next = await page.evaluate(() => new Date("2026-12-24T12:00:00Z").toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" }));
+  await expect(page.getByText(`Підбір оновиться о ${next}`)).toBeVisible();
+  await page.clock.fastForward("03:01:00"); // новий підбір з'являється сам
   await expect(page.getByText("Альбом 1 з 10")).toBeVisible();
   // У підсумку видно, що оцінено, а що ні; до пропущеного можна повернутися
   await whole.press("End");
@@ -556,4 +571,21 @@ test("топ 5: вибір, порядок і збереження картки 
   expect(png.subarray(1, 4).toString()).toBe("PNG");
   expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1080, 1920]);
   expect(png.length).toBeGreaterThan(50_000); // не порожня картинка
+});
+
+test("телефон: «Мій смак» пояснює, чому аналізу ще немає, і показує його після оцінки", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  await register(page, `e2e_phone_${stamp}`);
+  const nav = page.getByRole("navigation", { name: "Основна навігація" });
+  await nav.getByRole("link", { name: "Мій смак" }).click();
+  await expect(page.getByText("Аналіз з'явиться після першої оцінки")).toBeVisible();
+  await openAlbum(page, "Loveless");
+  await page.getByRole("slider", { name: "Альбом загалом" }).press("End");
+  await expect(page.getByRole("slider", { name: "Альбом загалом" })).toHaveAttribute("aria-valuenow", "5");
+  await nav.getByRole("link", { name: "Мій смак" }).click();
+  await expect(page.getByRole("heading", { name: "Жанровий профіль" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Індекси смаку" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await context.close();
 });

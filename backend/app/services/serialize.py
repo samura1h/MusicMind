@@ -3,6 +3,7 @@
 import zlib
 
 from app.models import Album, Artist, User
+from app.services import popularity
 
 PALETTES = [("#c9d6df", "#3d5a73", "#f2f2ee"), ("#2a2622", "#d8cdb8", "#6a5c49"), ("#b8423c", "#1f1b2e", "#e7c9a8"),
             ("#e0408a", "#7a1e52", "#f5a3c7"), ("#1b1d3a", "#e5c04a", "#8b8fd6"), ("#5a3a6a", "#d7b8a0", "#2a1b2e"),
@@ -26,7 +27,7 @@ def album(a: Album, artists: list[Artist], tags: list[dict], track_count: int = 
             "palette": PALETTES[h % len(PALETTES)], "pattern": PATTERNS[h % len(PATTERNS)], "tags": tags,
             "trackCount": track_count,
             "editions": [{"id": e.id, "title": e.title, "year": e.release_year or 0} for e in editions or []],
-            "lastfmListeners": a.lastfm_listeners}
+            "listeners": popularity.of(a)}
 
 
 def artist(a: Artist, tags: list[dict], similar: list[dict]) -> dict:
@@ -41,6 +42,11 @@ def user(u: User, favorites: list[str] | None = None) -> dict:
             "top": {"albums": [], "songs": []} | (u.top or {}), "bio": u.bio,
             "role": u.role.value, "joined": u.created_at.date().isoformat(), "hue": _hash(u.id) % 360,
             "favorites": favorites or [], "blocked": u.is_blocked}
+
+
+def me(u: User, favorites: list[str] | None = None) -> dict:
+    """The person's own profile, with what nobody else may see."""
+    return user(u, favorites) | {"email": u.email, "birthDate": u.birth_date.isoformat() if u.birth_date else None}
 
 
 def rating(r) -> dict:

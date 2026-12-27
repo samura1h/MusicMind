@@ -12,6 +12,7 @@ from app.models import Album, AlbumTag, Artist, ArtistTag, Listen, Rating, Taste
 from app.repositories import catalog as catalog_repo
 from app.repositories import ratings as ratings_repo
 from app.services import math_model as mm
+from app.services import popularity
 from app.services.families import main_family
 
 
@@ -21,8 +22,8 @@ async def album_tag_pairs(db: AsyncSession) -> dict[str, list[tuple[str, int]]]:
 
 
 async def listener_range(db: AsyncSession) -> tuple[int, int]:
-    low, high = (await db.execute(select(func.min(Album.lastfm_listeners), func.max(Album.lastfm_listeners))
-                                  .where(Album.lastfm_listeners > 0))).one()
+    listeners = popularity.column()
+    low, high = (await db.execute(select(func.min(listeners), func.max(listeners)).where(listeners > 0))).one()
     return low or 0, high or 0
 
 
@@ -31,6 +32,12 @@ def artist_weights(artists: dict[str, list[Artist]], scores: dict[str, float], p
     for album_id, names in artists.items():
         weights[(names[0].id, names[0].name)] += scores.get(album_id, 0) + log(1 + plays.get(album_id, 0))
     return weights
+
+
+async def picked_genres(db: AsyncSession, user_id: str) -> dict[str, list[tuple[str, int]]]:
+    picked = [a.id for a in await catalog_repo.picked_artists(db, user_id)]
+    genres = await catalog_repo.tags_of(db, ArtistTag, "artist_id", picked) if picked else {}
+    return {i: [(t["tag"], t["weight"]) for t in genres.get(i, [])] for i in picked}
 
 
 async def taste(db: AsyncSession, user_id: str) -> dict:
@@ -42,15 +49,17 @@ async def taste(db: AsyncSession, user_id: str) -> dict:
     artists = await catalog_repo.artists_of(db, ids)
 
     weights = artist_weights(artists, scores, plays)
+    # the profile on the page also knows the artists picked by hand; `vector` is for comparing people
+    shown, _ = mm.with_picked(vector, {}, await picked_genres(db, user_id))
     low, high = await listener_range(db)
     buckets = [0] * 10
     for score in (await ratings_repo.own_scores(db, user_id)).values():
         buckets[round(score * 2) - 1] += 1
     return {
         "vector": vector,
-        "topTags": sorted(mm.positive(vector).items(), key=lambda x: -x[1]),
-        "diversity": mm.diversity(vector),
-        "mainstream": mm.mainstream([a.lastfm_listeners for a in albums], low, high),
+        "topTags": sorted(mm.positive(shown).items(), key=lambda x: -x[1]),
+        "diversity": mm.diversity(shown),
+        "mainstream": mm.mainstream([popularity.of(a) for a in albums], low, high),
         "avgScore": mm.mean(scores.values()),
         "ratingsCount": len(scores),
         "distribution": buckets,
@@ -64,7 +73,7 @@ async def recompute_profile(db: AsyncSession, user_id: str) -> None:
     data = await taste(db, user_id)
     await db.merge(TasteProfile(
         user_id=user_id, tag_vector=data["vector"], diversity_index=data["diversity"],
-        mainstream_score=data["mainstream"], avg_score=data["avgScore"],
+        mainstream_score=data["mainstream"] or 0, avg_score=data["avgScore"],
         ratings_count=data["ratingsCount"], computed_at=datetime.now(UTC)))
     await db.commit()
 
@@ -89,8 +98,8 @@ async def favourite_weights(db: AsyncSession, scores: dict[str, float], plays: d
             for artist, (rated, heard) in own.items()}
 
 
-async def _votes(db: AsyncSession, user_id: str, vector: dict[str, float], tags: dict) -> tuple[dict, float]:
-    """album -> [(closeness of the voter's taste, score)] and the mean of all scores."""
+async def _votes(db: AsyncSession, user_id: str, vector: dict[str, float], tags: dict) -> dict:
+    """album -> [(closeness of the voter's taste, score)]"""
     by_user: dict[str, dict[str, float]] = {}
     values = await ratings_repo.all_values(db)
     for (voter, album_id), score in values.items():
@@ -104,7 +113,7 @@ async def _votes(db: AsyncSession, user_id: str, vector: dict[str, float], tags:
         near = max(0.0, mm.cosine(mm.positive(vector), mm.positive(theirs)))
         for album_id, score in scores.items():
             votes.setdefault(album_id, []).append((near, score))
-    return votes, mm.mean(values.values())
+    return votes
 
 
 class Person(NamedTuple):
@@ -119,11 +128,10 @@ async def _person(db: AsyncSession, user_id: str, tags: dict[str, list[tuple[str
     rated = await ratings_repo.album_scores(db, user_id)
     plays = await ratings_repo.album_plays(db, user_id)
     known = await favourite_weights(db, rated, plays)
-    picked = [a.id for a in await catalog_repo.picked_artists(db, user_id)]
-    genres = await catalog_repo.tags_of(db, ArtistTag, "artist_id", picked) if picked else {}
+    picked = await picked_genres(db, user_id)
     vector, weights = mm.with_picked(
         mm.taste_vector(rated, plays, tags), {artist: w for artist, w in known.items() if w},
-        {i: [(t["tag"], t["weight"]) for t in genres.get(i, [])] for i in picked})
+        picked)
     disliked = {artist for artist, weight in known.items() if weight is None} - set(picked)
     return Person(rated.keys() | plays.keys(), vector, weights, disliked)
 
@@ -157,11 +165,14 @@ async def top_genres(db: AsyncSession, user_id: str, limit: int = 5) -> list[str
 
 
 async def recommendations(db: AsyncSession, user_id: str, limit: int = 20) -> list[dict]:
-    """Popular albums of the person's genres first, without those they know: see formula (2.7)."""
+    """Popular albums of the person's genres first, without those they know: see formula (2.7).
+    Rarity of genres and the scale of popularity are also counted on the person's own albums."""
     tags = await album_tag_pairs(db)
     person = await _person(db, user_id, tags)
     shown = list(await db.scalars(select(Album).where(Album.main_album_id.is_(None))))
-    measured = [a.lastfm_listeners for a in shown if a.lastfm_listeners > 0]
+    if own := await catalog_repo.advised_albums(db, user_id):
+        shown = [a for a in shown if a.id in own or a.id in person.heard]
+    measured = [n for a in shown if (n := popularity.of(a)) > 0]
     low, high = min(measured, default=0), max(measured, default=0)
     albums = [a for a in shown if a.id not in person.heard]
     artists = await catalog_repo.artists_of(db, [a.id for a in albums])
@@ -170,8 +181,8 @@ async def recommendations(db: AsyncSession, user_id: str, limit: int = 20) -> li
     for favourite, links in (await catalog_repo.similar_of(db, list(favourites))).items():
         for link in links:
             matches.setdefault(link["artistId"], {})[favourite] = link["match"]
-    rarity = mm.tag_rarity(tags)
-    votes, global_avg = await _votes(db, user_id, person.vector, tags)
+    rarity = mm.tag_rarity({a.id: tags[a.id] for a in shown if a.id in tags})
+    votes = await _votes(db, user_id, person.vector, tags)
 
     result = []
     for album in albums:
@@ -183,8 +194,8 @@ async def recommendations(db: AsyncSession, user_id: str, limit: int = 20) -> li
         genre, tag = mm.genre_match(person.vector, tags.get(album.id, []), rarity)
         if genre <= 0 and sim <= 0:
             continue
-        popular = mm.popularity(album.lastfm_listeners, low, high)
-        parts = mm.recommendation_parts(genre, popular, sim, mm.personal_rating(votes.get(album.id, []), global_avg))
+        popular = mm.popularity(popularity.of(album), low, high)
+        parts = mm.recommendation_parts(genre, popular, sim, mm.personal_rating(votes.get(album.id, []), mm.USUAL))
         result.append({"reason": max(near, key=near.get) if parts[1] > parts[0] else tag,
                        "albumId": album.id, "title": album.title, "artist": artist.name, "artistId": artist.id,
                        "genre": genre, "popularity": popular, "sim": sim, "score": sum(parts)})

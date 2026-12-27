@@ -76,16 +76,16 @@ async def plays_of_everybody(db: AsyncSession) -> dict[str, dict[str, int]]:
 
 
 async def stats(db: AsyncSession, album_id: str) -> dict:
-    """Live values for one album page (the materialized view serves charts)."""
+    """Live values for one album page (the materialized view serves the album of the day)."""
     rows = await db.execute(select(Rating.score, func.count())
                             .where(Rating.target_type == "album", Rating.target_id == album_id)
                             .group_by(Rating.score))
     distribution = [0] * 10
     for score, count in rows:
         distribution[round(score * 2) - 1] = count
-    values = await all_values(db)
-    return {"avg": mm.mean(v for (_, album), v in values.items() if album == album_id), "count": sum(distribution),
-            "distribution": distribution, "global_avg": mm.mean(values.values())}
+    count = sum(distribution)
+    total = sum((step + 1) / 2 * n for step, n in enumerate(distribution))
+    return {"avg": total / count if count else 0.0, "count": count, "distribution": distribution}
 
 
 async def refresh_album_stats(db: AsyncSession) -> None:

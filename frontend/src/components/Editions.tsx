@@ -40,7 +40,7 @@ export function Editions({ album }: { album: Album }) {
   );
 }
 
-/** Дії модератора на сторінці альбому: об'єднання з нерозпізнаним двійником і альбом тижня. */
+/** Дії модератора на сторінці альбому: об'єднання з нерозпізнаним двійником і альбом дня. */
 export function AlbumTools({ album }: { album: Album }) {
   const db = useDb();
   const run = useApp((s) => s.run);
@@ -65,8 +65,8 @@ export function AlbumTools({ album }: { album: Album }) {
       <h2 id="tools" className="font-semibold">Модерація</h2>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>Об'єднати з…</Button>
-        <Button size="sm" disabled={busy} onClick={() => void act(() => api("/admin/weekly", "PUT", { album_id: album.id }), "Тепер це альбом тижня для гостей")}>
-          Зробити альбомом тижня для гостей
+        <Button size="sm" disabled={busy} onClick={() => void act(() => api("/admin/daily", "PUT", { album_id: album.id }), "Тепер це альбом дня для гостей")}>
+          Зробити альбомом дня для гостей
         </Button>
       </div>
       {open && (

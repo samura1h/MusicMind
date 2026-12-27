@@ -122,9 +122,9 @@ test("історія оцінки: друга оцінка показує змі
   await expect(history.getByRole("listitem")).toHaveCount(2);
 });
 
-test("порівняння з другом, підсумки року, альбом тижня й фільтри порад", async ({ page }) => {
+test("порівняння з другом, підсумки року, альбом дня й фільтри порад", async ({ page }) => {
   await signIn(page, "sofia");
-  await expect(page.getByRole("region", { name: "Альбом тижня" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Альбом дня" })).toBeVisible();
   await page.goto("/u/oleh");
   await page.getByRole("link", { name: "Порівняти смаки" }).click();
   await expect(page.getByRole("heading", { level: 1, name: /^Ви і / })).toBeVisible();
@@ -144,11 +144,11 @@ test("порівняння з другом, підсумки року, альб�
   const recs = page.getByRole("region", { name: "Радить MusicMind" });
   await expect(recs.getByRole("listitem").first()).toBeVisible();
   await recs.getByLabel("Десятиліття порад").selectOption("1990");
-  for (const text of await recs.getByRole("listitem").allInnerTexts()) expect(text).toMatch(/· 199\d/);
+  for (const text of await recs.getByRole("listitem").allInnerTexts()) expect(text).toMatch(/^199\d/m);
   await recs.getByLabel("Десятиліття порад").selectOption("");
   const artists = await page.evaluate(() => [...document.querySelectorAll('[aria-labelledby="art"] a')].map((a) => a.textContent!));
   await recs.getByLabel("Лише нові для мене артисти").check();
-  for (const text of await recs.getByRole("listitem").allInnerTexts()) for (const name of artists) expect(text).not.toContain(`${name} ·`);
+  for (const text of await recs.getByRole("listitem").allInnerTexts()) for (const name of artists) expect(text.split("\n")).not.toContain(name);
 });
 
 test("телефон 390 px: жодна сторінка не ширша за екран, помилок немає", async ({ page }) => {
@@ -180,4 +180,52 @@ test("сайт можна поставити на екран телефона", 
     expect(answer.headers()["content-type"]).toBe("image/png");
     expect((await answer.body()).readUInt32BE(16)).toBe(Number(icon.sizes.split("x")[0]));
   }
+});
+
+test("видалення акаунта з паролем і сторінки відновлення пароля", async ({ page }) => {
+  const name = `e2e_gone_${stamp}`;
+  await register(page, name);
+  await page.goto("/settings");
+  await page.getByRole("button", { name: "Видалити акаунт" }).click();
+  await page.getByLabel("Щоб підтвердити, введіть пароль").fill("wrong-password");
+  await page.getByRole("button", { name: "Видалити назавжди" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Неправильний пароль");
+  await page.getByLabel("Щоб підтвердити, введіть пароль").fill("password123");
+  await page.getByRole("button", { name: "Видалити назавжди" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.goto("/login");
+  await page.getByLabel("Email").fill(`${name}@example.com`);
+  await page.getByLabel("Пароль").fill("password123");
+  await page.getByRole("button", { name: "Увійти", exact: true }).click();
+  await expect(page.getByRole("alert")).toHaveText("Неправильний email або пароль");
+
+  await page.route("**/api/v1/auth/forgot", (r) => r.fulfill({ status: 204 }));
+  await page.getByRole("link", { name: "Забули пароль?" }).click();
+  await expect(page.getByRole("heading", { name: "Забули пароль?" })).toBeVisible();
+  await page.getByLabel("Email").fill("anna@example.com");
+  await page.getByRole("button", { name: "Надіслати посилання" }).click();
+  await expect(page.getByRole("heading", { name: "Перевірте пошту" })).toBeVisible();
+  await page.goto("/reset#used-link");
+  await page.getByLabel("Новий пароль").fill("password456");
+  await page.getByLabel("Ще раз").fill("password456");
+  await page.getByRole("button", { name: "Зберегти пароль" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Посилання вже не діє. Попросіть нове");
+});
+
+test("у профілі оцінені й улюблені альбоми окремо", async ({ page }) => {
+  const name = `e2e_love_${stamp}`;
+  await register(page, name);
+  await openAlbum(page, "Souvlaki");
+  await page.getByRole("slider", { name: "Альбом загалом" }).press("End");
+  await expect(page.getByRole("slider", { name: "Альбом загалом" })).toHaveAttribute("aria-valuenow", "5");
+  await openAlbum(page, "Dummy");
+  await page.getByRole("button", { name: "Додати до улюблених", exact: true }).click();
+  await expect(page.getByText("Dummy: додано до улюблених")).toBeVisible();
+  await page.goto(`/u/${name}`);
+  const main = page.getByRole("main");
+  await expect(main.getByRole("link", { name: /Souvlaki/ }).first()).toBeVisible();
+  await expect(main.getByRole("link", { name: /Dummy/ })).toHaveCount(0);
+  await page.getByRole("tab", { name: "Улюблені" }).click();
+  await expect(main.getByRole("link", { name: /Dummy/ }).first()).toBeVisible();
+  await expect(main.getByRole("link", { name: /Souvlaki/ })).toHaveCount(0);
 });

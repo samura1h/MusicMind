@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Cookie, Request, Response
 from sqlalchemy import func, select
 
+from app.core.config import get_settings
 from app.core.deps import DB, CurrentUser
 from app.core.errors import AppError
 from app.core.rate_limiter import forget, hit
@@ -17,8 +18,9 @@ from app.core.security import (
     verify_password,
 )
 from app.models import RefreshToken, User
-from app.schemas import Login, Register
-from app.services import serialize
+from app.schemas import Forgot, Login, Register, Reset
+from app.services import accounts, serialize
+from app.workers import queue
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 COOKIE = "mm_refresh"
@@ -31,7 +33,7 @@ async def open_session(db: DB, user: User, request: Request, response: Response)
     response.set_cookie(COOKIE, token, max_age=int(REFRESH_TTL.total_seconds()), httponly=True, samesite="lax",
                         secure=request.url.scheme == "https", path="/api/v1/auth")
     return {"access_token": create_access_token(user.id), "token_type": "bearer",
-            "user": serialize.user(user) | {"email": user.email}}
+            "user": serialize.me(user)}
 
 
 async def free_username(db: DB, email: str) -> str:
@@ -51,7 +53,7 @@ async def register(data: Register, db: DB, request: Request, response: Response)
         raise AppError(409, "username_taken", "Такий нікнейм уже зайнятий")
     username = data.username or await free_username(db, email)
     user = User(email=email, username=username, password_hash=hash_password(data.password),
-                display_name=(data.display_name or "").strip() or username)
+                display_name=(data.display_name or "").strip() or username, birth_date=data.birth_date)
     db.add(user)
     await db.flush()
     return await open_session(db, user, request, response)
@@ -68,6 +70,22 @@ async def login(data: Login, db: DB, request: Request, response: Response):
     if not user or not verify_password(data.password, user.password_hash):
         raise AppError(401, "bad_credentials", "Неправильний email або пароль")
     await forget(attempts)  # only failed attempts count
+    return await open_session(db, user, request, response)
+
+
+@router.post("/forgot", status_code=204)
+async def forgot(data: Forgot):
+    """Always the same answer: it must not tell whether the address has an account."""
+    if not get_settings().smtp_host:
+        raise AppError(503, "no_mail", "Сайт поки не може надсилати листи. Зверніться до адміністратора")
+    email = data.email.lower()
+    if await hit(f"forgot:{email}", 3, 60 * 60):
+        await queue.enqueue("send_reset_link", email)
+
+
+@router.post("/reset")
+async def reset(data: Reset, db: DB, request: Request, response: Response):
+    user = await accounts.set_password(db, data.token, data.password)
     return await open_session(db, user, request, response)
 
 
@@ -93,4 +111,4 @@ async def logout(db: DB, response: Response, mm_refresh: str | None = Cookie(Non
 
 @router.get("/me")
 async def me(user: CurrentUser):
-    return serialize.user(user) | {"email": user.email}
+    return serialize.me(user)

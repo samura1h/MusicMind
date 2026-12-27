@@ -10,7 +10,7 @@ from app.core.errors import AppError
 from app.integrations import deezer
 from app.integrations.base import DAY
 from app.models import Artist, User
-from app.services import analytics, external, matching, notify
+from app.services import analytics, editions, external, matching, notify, originals
 
 log = logging.getLogger("releases")
 FAVOURITES = 10
@@ -47,7 +47,13 @@ async def check(db: AsyncSession, today: date | None = None) -> int:
                 continue
             album = await external.add_album(db, artist=artist.name, title=item["title"],
                                              cover_url=item.get("cover_xl"), release_date=item["release_date"])
-            # a reissue joins an old album: that is not news
+            if album.original_checked_at is None and album.mbid is None:
+                try:
+                    await originals.check(db, artist.name, [album])
+                except AppError as exc:
+                    log.warning("first date of %s: %s", album.title, exc.message)
+                album = await editions.root(db, album)
+            # a reissue joins an old album or has an old first date: that is not news
             if (_day(album.first_release_date) or date.min) >= today - FRESH:
                 await notify.add(db, users, "release", album.id)
                 found += 1

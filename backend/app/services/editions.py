@@ -17,16 +17,16 @@ from app.models import (
     AlbumArtist,
     Artist,
     ArtistTag,
+    DailyAlbum,
     FavouriteArtist,
     Listen,
     ListItem,
-    PersonalWeekly,
+    PersonalDaily,
     Rating,
     RatingHistory,
     Review,
     SimilarArtist,
     User,
-    WeeklyAlbum,
 )
 from app.repositories import catalog as repo
 from app.workers import queue
@@ -35,7 +35,8 @@ MARK = re.compile(r"\b(deluxe|remaster(ed)?|expanded|anniversary|bonus|edition|r
                   re.I)
 OTHER_MUSIC = re.compile(r"\b(live|unplugged|acoustic|instrumental|demos?|remix(es|ed)?|dj mix|feat)\b", re.I)
 BRACKETS = re.compile(r"\s*(\([^()]*\)|\[[^\[\]]*\])")
-TAIL = re.compile(r"\s+[-–—]\s+([^-–—]+)$")
+TAIL = re.compile(r"\s+[-–—/]\s+([^-–—/]+)$")
+NEW_MIX = re.compile(r"\b(19|20)\d\d remix\b", re.I)  # "(2004 Remix / Expanded Edition)" is the same album mixed again
 ROMAN = re.compile(r"\s+[-–—]\s+[IVXL]+$")  # "Rage Against The Machine - XX (20th Anniversary Special Edition)"
 # Concerts, collections, EPs, singles and remixes are never joined automatically
 SEPARATE = re.compile(r"\b(live|unplugged|greatest hits|best of|the best|the remixes|remix(es)?|наживо)\b"
@@ -44,7 +45,7 @@ SEPARATE_TYPES = {"live", "compilation", "remix", "dj-mix", "demo", "mixtape/str
 
 
 def is_mark(text: str) -> bool:
-    return bool(MARK.search(text)) and not OTHER_MUSIC.search(text)
+    return bool(MARK.search(text)) and not OTHER_MUSIC.search(NEW_MIX.sub("", text))
 
 
 def base_title(title: str) -> tuple[str, bool]:
@@ -219,10 +220,10 @@ async def merge(db: AsyncSession, edition: Album, main: Album) -> None:
     for name, model in (("history", RatingHistory), ("listens", Listen)):
         log[name] = list(await db.scalars(update(model).where(model.album_id == edition.id).values(album_id=main.id)
                                           .returning(model.id), execution_options=quiet))
-    log["weeks"] = [w.isoformat() for w in await db.scalars(
-        update(WeeklyAlbum).where(WeeklyAlbum.album_id == edition.id).values(album_id=main.id)
-        .returning(WeeklyAlbum.week), execution_options=quiet)]
-    await db.execute(update(PersonalWeekly).where(PersonalWeekly.album_id == edition.id).values(album_id=main.id),
+    log["days"] = [d.isoformat() for d in await db.scalars(
+        update(DailyAlbum).where(DailyAlbum.album_id == edition.id).values(album_id=main.id)
+        .returning(DailyAlbum.day), execution_options=quiet)]
+    await db.execute(update(PersonalDaily).where(PersonalDaily.album_id == edition.id).values(album_id=main.id),
                      execution_options=quiet)
 
     has_main = set(await db.scalars(select(ListItem.list_id).where(ListItem.album_id == main.id)))
@@ -239,6 +240,7 @@ async def merge(db: AsyncSession, edition: Album, main: Album) -> None:
         user.top = user.top | {"albums": list(dict.fromkeys(albums))}
 
     main.lastfm_listeners = max(main.lastfm_listeners or 0, edition.lastfm_listeners or 0)
+    main.deezer_fans = max(main.deezer_fans or 0, edition.deezer_fans or 0)
     main.cover_url = main.cover_url or edition.cover_url
     edition.main_album_id, edition.merge_log, edition.keep_separate = main.id, log, False
     await db.flush()

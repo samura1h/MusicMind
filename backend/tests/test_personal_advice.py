@@ -1,9 +1,10 @@
 """Recommendations belong to one person: the loudest user or genre must not decide for the others."""
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.core.db import Session
 from app.models import Album, AlbumArtist, AlbumTag, Artist, ArtistTag, SimilarArtist, Tag
+from app.repositories import catalog as repo
 from app.services import discovery
 from tests.conftest import sign_up
 
@@ -65,6 +66,28 @@ async def test_ratings_of_a_stranger_change_nothing(client):
     await rate(client, friend, {albums["jazz"][0]: 5, albums["jazz"][4]: 5, albums["jazz"][3]: 3, albums["pop"][0]: 1})
     titles = [x["title"] for x in await advised(client, anna)]
     assert titles[0] == "jazz 4" and titles[-1] == "jazz 3"
+
+
+async def test_music_found_for_others_is_not_advised(client):
+    albums = await catalogue(rock=8, pop=1)
+    anna, stranger = await sign_up(client, "anna"), await sign_up(client, "stranger")
+    await rate(client, anna, {albums["rock"][0]: 5, albums["pop"][0]: 1})
+    async with Session() as db:
+        await repo.advise(db, anna["id"], albums["rock"][1:4])
+        await db.commit()
+    before = await advised(client, anna)
+    assert {x["albumId"] for x in before} == set(albums["rock"][1:4])
+    more = await catalogue(folk=5)  # the search for the stranger brings new albums, genres and listeners
+    async with Session() as db:
+        rock = await db.scalar(select(Tag.id).where(Tag.name == "rock"))
+        db.add_all(AlbumTag(album_id=a, tag_id=rock, weight=100) for a in more["folk"])
+        await db.execute(update(Album).where(Album.id.in_(more["folk"])).values(lastfm_listeners=10**6))
+        await repo.advise(db, stranger["id"], more["folk"])
+        await db.commit()
+    await rate(client, stranger, {more["folk"][0]: 0.5})
+    assert await advised(client, anna) == before
+    shown = (await client.get(f"{API}/snapshot", headers=anna["headers"])).json()
+    assert shown["advised"] == sorted(albums["rock"][1:4])
 
 
 async def test_every_favourite_is_represented(client):

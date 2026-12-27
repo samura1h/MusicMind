@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, CheckCircle2, Headphones } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Clock, Headphones } from "lucide-react";
 import { albumsById, artistOf, useDb } from "@/api/db";
 import { ROUND_SIZE, useApp } from "@/store/app";
 import { AlbumRating } from "./AlbumRating";
@@ -11,15 +11,22 @@ import { TrackRatings, TracksToggle } from "./TrackRatings";
 import { Button, EmptyState, ScoreBadge } from "./ui";
 import { cn } from "@/lib/cn";
 import { count, score as fmt, year } from "@/lib/format";
+import { nextRound } from "@/lib/rounds";
 
-/** Підхід з 10 прослуханих альбомів: альбом загалом, його пісні, «Далі», а в кінці підсумок. */
+/** Підбір з 10 альбомів, новий кожні 4 години: альбом загалом, його пісні, «Далі», а в кінці підсумок. */
 export function RateRound() {
   const db = useDb();
-  const { skipped, skip, restoreSkipped, round: saved, addToRound, newRound, setScore } = useApp();
+  const { skipped, skip, restoreSkipped, round: saved, addToRound, syncRound, reload, setScore } = useApp();
   const round = saved.filter((id) => albumsById.has(id)); // пройдені альбоми по порядку: оцінені й пропущені
   const [current, setCurrent] = useState<string | null>(null); // null — наступний з черги
   const [songs, setSongs] = useState(false);
   const [preview, setPreview] = useState<number | null>(null);
+
+  useEffect(() => {
+    syncRound();
+    const timer = setInterval(() => { if (syncRound()) void reload(); }, 15_000);
+    return () => clearInterval(timer);
+  }, [syncRound, reload, db.me.id]);
 
   // Без історії прослуховувань пропонуємо альбоми з порад цієї людини
   const { heard, offered } = useMemo(() => {
@@ -44,7 +51,7 @@ export function RateRound() {
   const backButton = previous && <Button variant="ghost" onClick={() => go(previous)}><ArrowLeft size={17} aria-hidden="true" /> Назад</Button>;
 
   if (!shown) {
-    if (round.length > 0) return <Finish round={round} more={queue.length} heard={heard} onMore={newRound} onOpen={go} back={backButton} />;
+    if (round.length > 0) return <Finish round={round} more={queue.length} onOpen={go} back={backButton} />;
     if (skipped.length > 0) {
       return <EmptyState icon={<Headphones size={22} />} title="Ви пропустили всі альбоми" action={<Button size="sm" onClick={restoreSkipped}>Показати пропущені</Button>} />;
     }
@@ -117,8 +124,8 @@ export function RateRound() {
   );
 }
 
-function Finish({ round, more, heard, onMore, onOpen, back }: {
-  round: string[]; more: number; heard: boolean; onMore: () => void; onOpen: (albumId: string) => void; back: ReactNode;
+function Finish({ round, more, onOpen, back }: {
+  round: string[]; more: number; onOpen: (albumId: string) => void; back: ReactNode;
 }) {
   const db = useDb();
   const passed = round.map((id) => ({ album: albumsById.get(id)!, score: db.myValue(id) }));
@@ -151,12 +158,9 @@ function Finish({ round, more, heard, onMore, onOpen, back }: {
           </li>
         ))}
       </ul>
-      {more > 0 && (
-        <div className="mt-6">
-          <Button onClick={onMore}>Оцінити ще</Button>
-          <p className="num mt-2 text-sm text-ink-3">{heard ? "В історії ще" : "Для вас ще"} {count(more, ["альбом", "альбоми", "альбомів"])} без оцінки</p>
-        </div>
-      )}
+      <p className="num mt-6 flex items-center justify-center gap-2 text-ink-2">
+        <Clock size={17} aria-hidden="true" /> <span>Підбір оновиться <span className="font-medium text-ink">{nextRound()}</span></span>
+      </p>
       {back && <div className="mt-3 flex justify-center">{back}</div>}
     </section>
   );

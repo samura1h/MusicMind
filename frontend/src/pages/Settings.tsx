@@ -5,6 +5,8 @@ import { api } from "@/api/client";
 import { albumsById, artistsById, useDb } from "@/api/db";
 import { useApp } from "@/store/app";
 import { PageHeader } from "@/components/AppShell";
+import { DeleteAccount } from "@/components/DeleteAccount";
+import { BirthDateInput } from "@/components/BirthDateInput";
 import { ArtistPhoto } from "@/components/ArtistPhoto";
 import { Backdrop } from "@/components/Backdrop";
 import { Cover } from "@/components/Cover";
@@ -46,11 +48,12 @@ export default function SettingsPage() {
   const toast = useToast();
   const { run, signOut, restoreDismissed, restoreSkipped } = useApp();
   const email = useApp((s) => s.data?.me?.email);
+  const birthDate = useApp((s) => s.data?.me?.birthDate);
   const dismissed = useApp((s) => s.notInterested.length);
   const skipped = useApp((s) => s.skipped.length);
   const [busy, setBusy] = useState<"" | "photo" | "profile">("");
   const { me } = db;
-  const saved = { name: me.displayName, nick: me.username, bio: me.bio ?? "" };
+  const saved = { name: me.displayName, nick: me.username, bio: me.bio ?? "", birth: birthDate ?? "" };
   const [form, setForm] = useState(saved);
   const picker = useRef<HTMLInputElement>(null);
 
@@ -58,7 +61,7 @@ export default function SettingsPage() {
     return <EmptyState title="Увійдіть, щоб змінити налаштування" action={<TextLink to="/login">Увійти</TextLink>} />;
   }
 
-  const changed = form.name !== saved.name || form.nick !== saved.nick || form.bio !== saved.bio;
+  const changed = form.name !== saved.name || form.nick !== saved.nick || form.bio !== saved.bio || form.birth !== saved.birth;
   const perform = async (what: "photo" | "profile", action: () => Promise<unknown>, done: string) => {
     setBusy(what);
     if (await run(action)) toast(done);
@@ -72,7 +75,7 @@ export default function SettingsPage() {
   const saveProfile = (e: FormEvent) => {
     e.preventDefault();
     if (!changed || busy) return;
-    void perform("profile", () => api("/users/me", "PATCH", { display_name: form.name, username: form.nick, bio: form.bio }), "Профіль збережено");
+    void perform("profile", () => api("/users/me", "PATCH", { display_name: form.name, username: form.nick, bio: form.bio, birth_date: form.birth || null }), "Профіль збережено");
   };
 
   const covers = me.favorites.flatMap((id) => albumsById.get(id) ?? []).slice(0, 4);
@@ -131,6 +134,10 @@ export default function SettingsPage() {
                 <Label htmlFor="bio" hint={`${form.bio.length} з ${BIO}`}>Про себе</Label>
                 <Textarea id="bio" value={form.bio} onChange={(e) => setForm({ ...form, bio: e.target.value })} maxLength={BIO} placeholder="Що слухаєте, з чого почали, який альбом радите всім" className="min-h-28" />
               </div>
+              <div className="sm:w-1/2 sm:pr-2.5">
+                <Label htmlFor="birth" hint="бачите лише ви">Дата народження</Label>
+                <BirthDateInput id="birth" value={form.birth} onChange={(e) => setForm({ ...form, birth: e.target.value })} />
+              </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="primary" type="submit" disabled={!changed || busy !== ""}>{busy === "profile" ? "Зберігаємо…" : "Зберегти"}</Button>
                 {changed && busy !== "profile" && <Button variant="ghost" type="button" onClick={() => setForm(saved)}>Скасувати</Button>}
@@ -139,7 +146,7 @@ export default function SettingsPage() {
             </form>
           </Group>
 
-          <Group id="artists" title="Улюблені виконавці" desc="За ними добираємо поради, жанри в пошуку й альбом тижня."
+          <Group id="artists" title="Улюблені виконавці" desc="За ними добираємо поради, жанри в пошуку й альбом дня."
             action={artists.length > 0 && <Link to="/me/artists" className="pressable inline-flex h-8 items-center rounded-[var(--radius-sm)] border border-line bg-raised px-3 text-sm hover:border-line-strong hover:bg-overlay">Змінити вибір</Link>}>
             {artists.length ? (
               <ul className="grid grid-cols-4 gap-4 sm:grid-cols-8">
@@ -180,6 +187,10 @@ export default function SettingsPage() {
                 <Button size="sm" onClick={async () => { await signOut(); window.location.assign("/"); }}><LogOut size={15} aria-hidden="true" /> Вийти</Button>
               }>Ви ввійшли як @{me.username}</Row>
             </dl>
+          </Group>
+
+          <Group id="delete" title="Видалити акаунт" desc="Разом з акаунтом зникнуть ваші оцінки, рецензії, списки й історія прослуховувань. Повернути їх не можна.">
+            <DeleteAccount />
           </Group>
         </div>
       </div>

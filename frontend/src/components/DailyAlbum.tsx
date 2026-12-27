@@ -7,21 +7,21 @@ import { Backdrop } from "./Backdrop";
 import { Cover } from "./Cover";
 import { Avatar, ScoreBadge, TextLink } from "./ui";
 
-/** Альбом тижня за жанрами людини: оцінити й побачити оцінки друзів. */
-export function WeeklyAlbum() {
+/** Альбом дня за жанрами людини: оцінити й побачити оцінки друзів. */
+export function DailyAlbum() {
   const db = useDb();
-  const album = db.weekly;
+  const album = db.daily;
   if (!album) return null;
   const friends = db.ratings.filter((r) => r.albumId === album.id && db.following.includes(r.userId)).slice(0, 5);
   const reviews = db.reviews.filter((r) => r.albumId === album.id).length;
   return (
-    <section aria-labelledby="weekly" className="relative isolate mt-12 rounded-[var(--radius-lg)] border border-line bg-surface p-5 md:p-6">
+    <section aria-labelledby="daily" className="relative isolate mt-12 rounded-[var(--radius-lg)] border border-line bg-surface p-5 md:p-6">
       <Backdrop album={album} />
-      <h2 id="weekly" className="text-xl font-semibold">Альбом тижня</h2>
+      <h2 id="daily" className="text-xl font-semibold">Альбом дня</h2>
       <p className="mt-1 text-sm text-ink-2">
-        {db.weeklyIsPersonal ? "Дібрано для вас за вашими жанрами. Новий альбом щопонеділка."
-          : db.signedIn ? <><TextLink to="/me/artists">Виберіть жанри й виконавців</TextLink>, і альбом тижня буде дібрано саме для вас.</>
-          : "Увійдіть і виберіть жанри, щоб мати власний альбом тижня."}
+        {db.dailyIsPersonal ? "Дібрано для вас за вашими жанрами. Новий альбом щодня."
+          : db.signedIn ? <><TextLink to="/me/artists">Виберіть жанри й виконавців</TextLink>, і альбом дня буде дібрано саме для вас.</>
+          : "Увійдіть і виберіть жанри, щоб мати власний альбом дня."}
       </p>
       <div className="mt-5 flex flex-col gap-5 sm:flex-row sm:items-center">
         <Link to={`/album/${album.id}`} tabIndex={-1} aria-hidden="true" className="w-32 shrink-0 md:w-40"><Cover album={album} /></Link>

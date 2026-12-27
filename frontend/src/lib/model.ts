@@ -11,6 +11,8 @@ const PICKED_GENRES = 0.5;
 const UNPOPULAR = 0.1;
 const NOT_MEASURED = 0.3; // популярність альбому, про який Last.fm ще не сказав
 export const NEUTRAL = 2.5; // середина шкали
+/** C формули (2.7): альбом без голосів однодумців. Не середня по сайту, бо її зсувають інші люди. */
+export const USUAL = 3.5;
 const REPEAT = 0.85; // кожна наступна порада з тієї ж причини важить менше
 const SPREAD_TOP = 60;
 
@@ -29,24 +31,28 @@ export function distribution(scores: number[]) {
 
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 
-/** (2.2) Особиста вага альбому: оцінка відносно своєї середньої + прослуховування. */
+/** (2.2) Особиста вага альбому: оцінка відносно середини шкали + прослуховування. */
 export function personalWeight(
   score: number | undefined,
-  userAvg: number,
   plays: number,
   maxPlays: number,
   beta = LISTEN_WEIGHT,
 ) {
-  const ratingPart = score === undefined ? 0 : (score - userAvg) / 2.5;
+  const ratingPart = score === undefined ? 0 : (score - NEUTRAL) / NEUTRAL;
   const listenPart = maxPlays > 0 ? (beta * Math.log(1 + plays)) / Math.log(1 + maxPlays) : 0;
   return ratingPart + listenPart;
 }
 
 export type TasteVector = Record<string, number>;
 
+/** Ваги жанрів відносно головного: альбом з одним приблизним жанром важить не менше за інші. */
+function shares(tags: TagWeight[]) {
+  const top = Math.max(0, ...tags.map((t) => t.weight));
+  return top > 0 ? tags.map((t) => [t.tag, t.weight / top] as const) : [];
+}
+
 /** (2.3) Профіль смаку: сума особистих ваг альбомів, помножених на вагу жанрового тегу. */
 export function tasteVector(ratings: Rating[], listens: Listen[], albumsById: Map<string, Album>): TasteVector {
-  const userAvg = mean(ratings.map((r) => r.score));
   const maxPlays = Math.max(0, ...listens.map((l) => l.plays));
   const scoreBy = new Map(ratings.map((r) => [r.albumId, r.score]));
   const playsBy = new Map(listens.map((l) => [l.albumId, l.plays]));
@@ -55,8 +61,8 @@ export function tasteVector(ratings: Rating[], listens: Listen[], albumsById: Ma
   for (const id of ids) {
     const album = albumsById.get(id);
     if (!album) continue;
-    const q = personalWeight(scoreBy.get(id), userAvg, playsBy.get(id) ?? 0, maxPlays);
-    for (const { tag, weight } of album.tags) vec[tag] = (vec[tag] ?? 0) + q * (weight / 100);
+    const q = personalWeight(scoreBy.get(id), playsBy.get(id) ?? 0, maxPlays);
+    for (const [tag, share] of shares(album.tags)) vec[tag] = (vec[tag] ?? 0) + q * share;
   }
   return vec;
 }
@@ -83,15 +89,15 @@ export function diversity(vec: TasteVector) {
   return h / Math.log(pos.length);
 }
 
-/** (2.5) Мейнстримність: середня популярність альбомів на Last.fm у логарифмічній шкалі,
+/** (2.5) Мейнстримність: середня популярність альбомів (Last.fm або Deezer) у логарифмічній шкалі,
  *  нормована між найменш і найбільш популярним альбомом каталогу (0 — андеграунд, 1 — хіти). */
 export function mainstream(albumIds: string[], albumsById: Map<string, Album>, minListeners: number, maxListeners: number) {
   const lo = Math.log10(minListeners), hi = Math.log10(maxListeners);
   const vals = albumIds
-    .map((id) => albumsById.get(id)?.lastfmListeners)
+    .map((id) => albumsById.get(id)?.listeners)
     .filter((x): x is number => !!x)
     .map((l) => (hi > lo ? (Math.log10(l) - lo) / (hi - lo) : 0));
-  return mean(vals);
+  return vals.length ? mean(vals) : null; // null — ще не виміряно, і це не андеграунд
 }
 
 function pearson(a: number[], b: number[]) {
@@ -186,7 +192,7 @@ export function withPicked(vector: TasteVector, favorites: (readonly [id: string
   const weights = new Map(favorites);
   for (const a of picked) {
     weights.set(a.id, (weights.get(a.id) ?? 0) + PICKED_ARTIST);
-    for (const { tag, weight } of a.tags) vec[tag] = (vec[tag] ?? 0) + PICKED_GENRES * (weight / 100);
+    for (const [tag, share] of shares(a.tags)) vec[tag] = (vec[tag] ?? 0) + PICKED_GENRES * share;
   }
   return { vector: vec, favorites: [...weights].sort((a, b) => b[1] - a[1]) };
 }

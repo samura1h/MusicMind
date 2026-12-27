@@ -1,6 +1,6 @@
 """Related artists and their albums. Public Deezer API, no key."""
 
-from app.core.names import is_live
+from app.core.names import is_collection, is_live
 from app.integrations.base import DAY, request_json
 
 BASE = "https://api.deezer.com"
@@ -61,7 +61,8 @@ async def album_tracks(album_id: int) -> list[dict]:
 async def studio_albums(artist_id: int, cache_ttl: int = 7 * DAY) -> list[dict]:
     """Full albums only: no singles, EPs, collections or concerts."""
     return [a for a in await artist_albums(artist_id, cache_ttl)
-            if a.get("record_type") == "album" and not is_live(a["title"])]
+            if a.get("record_type") == "album" and not is_live(a["title"])
+            and not is_collection(a["title"])]
 
 
 async def top_album(artist_id: int) -> dict | None:

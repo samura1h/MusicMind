@@ -8,7 +8,15 @@ from app.models import Album, AlbumArtist, AlbumTag, Artist, ArtistTag
 from app.repositories import catalog as repo
 from app.services import editions
 
+# one-word genres of Apple and Deezer in the spelling of our tags
+SPELLING = {"hip-hop/rap": "hip hop", "hip-hop": "hip hop", "rap/hip hop": "hip hop", "r&b/soul": "r&b",
+            "singer/songwriter": "singer-songwriter"}
 COARSE = 40  # weight of a rough one-word genre: such artists are asked again for detailed ones
+
+
+def genre_name(name: str) -> str:
+    name = name.strip().lower()[:80]
+    return SPELLING.get(name, name)
 
 
 async def add_album(db: AsyncSession, *, artist: str, title: str, cover_url: str | None,
@@ -28,7 +36,7 @@ async def add_album(db: AsyncSession, *, artist: str, title: str, cover_url: str
     inherited = await repo.tags_of(db, ArtistTag, "artist_id", [performer.id])
     tags = [(t["tag"], t["weight"]) for t in inherited.get(performer.id, [])]
     if not tags:
-        tags = [(g.lower()[:80], COARSE - n) for n, g in enumerate((genres or [])[:3]) if g.lower() != "music"]
+        tags = [(genre_name(g), COARSE - n) for n, g in enumerate((genres or [])[:3]) if g.lower() != "music"]
         await repo.set_tags(db, ArtistTag, "artist_id", performer.id, tags)
     year = int(release_date[:4]) if release_date and release_date[:4].isdigit() else None
     album = Album(title=title[:400], cover_url=cover_url, release_year=year,

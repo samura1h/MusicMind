@@ -35,7 +35,9 @@ NOW = datetime(2026, 12, 25, 12, tzinfo=UTC)
     ("Tiny Music (Super Deluxe Edition) [2021 Remaster]", "Tiny Music"),
     ("Rage Against The Machine - XX (20th Anniversary Special Edition)", "Rage Against The Machine"),
     ("Weezer (Blue Album)", "Weezer (Blue Album)"), ("Stone Temple Pilots (2018)", "Stone Temple Pilots (2018)"),
-    ("3 (Remixes)", "3 (Remixes)"), ("Ten (Live)", "Ten (Live)"), ("(Deluxe)", "(Deluxe)")])
+    ("3 (Remixes)", "3 (Remixes)"), ("Ten (Live)", "Ten (Live)"), ("(Deluxe)", "(Deluxe)"),
+    ("Different Class / Deluxe Edition", "Different Class"),
+    ("Rust In Peace (2004 Remix / Expanded Edition)", "Rust In Peace"), ("Ten (Remix Edition)", "Ten (Remix Edition)")])
 def test_edition_marks(title, base):
     assert base_title(title) == (base, title != base)
 

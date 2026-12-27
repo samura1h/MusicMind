@@ -1,6 +1,16 @@
+from datetime import UTC, date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, EmailStr, Field, StringConstraints, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, EmailStr, Field, StringConstraints, field_validator, model_validator
+
+
+def _birth_date(value: date) -> date:
+    if not date(1900, 1, 1) <= value <= datetime.now(UTC).date():
+        raise ValueError("Перевірте дату народження")
+    return value
+
+
+BirthDate = Annotated[date, AfterValidator(_birth_date)]
 
 
 class Register(BaseModel):
@@ -8,10 +18,24 @@ class Register(BaseModel):
     password: str = Field(min_length=8, max_length=72)
     username: str | None = Field(None, pattern=r"^[a-z0-9_]{3,32}$")
     display_name: str | None = Field(None, max_length=80)
+    birth_date: BirthDate | None = None
 
 
 class Login(BaseModel):
     email: EmailStr
+    password: str = Field(max_length=72)
+
+
+class Forgot(BaseModel):
+    email: EmailStr
+
+
+class Reset(BaseModel):
+    token: str = Field(max_length=100)
+    password: str = Field(min_length=8, max_length=72)
+
+
+class AccountRemoval(BaseModel):
     password: str = Field(max_length=72)
 
 
@@ -47,7 +71,7 @@ class MergeIn(BaseModel):
     into: str = Field(max_length=36)
 
 
-class WeeklyIn(BaseModel):
+class DailyIn(BaseModel):
     album_id: str = Field(max_length=36)
 
 
@@ -77,6 +101,7 @@ class ProfilePatch(BaseModel):
     display_name: str | None = Field(None, min_length=1, max_length=80)
     username: str | None = Field(None, pattern=r"^[a-z0-9_]{3,32}$")
     bio: str | None = Field(None, max_length=300)
+    birth_date: BirthDate | None = None  # an explicit null removes it
 
 
 class LastfmIn(BaseModel):

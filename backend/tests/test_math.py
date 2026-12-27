@@ -14,13 +14,18 @@ def test_weighted_rating_2_1():
 
 
 def test_personal_weight_2_2():
-    assert mm.personal_weight(4.5, 3.25, 0, 0) == pytest.approx(0.5)
-    assert mm.personal_weight(None, 3.0, 10, 10) == pytest.approx(0.5)
+    assert mm.personal_weight(3.75, 0, 0) == pytest.approx(0.5)
+    assert mm.personal_weight(1.0, 0, 0) < 0 == mm.personal_weight(2.5, 0, 0)
+    assert mm.personal_weight(None, 10, 10) == pytest.approx(0.5)
 
 
 def test_taste_vector_2_3():
     vector = mm.taste_vector({"a": 5, "b": 3}, {}, {"a": [("rock", 100)], "b": [("rock", 50), ("pop", 100)]})
-    assert vector == pytest.approx({"rock": 0.4 - 0.2, "pop": -0.4})
+    assert vector == pytest.approx({"rock": 1 + 0.2 * 0.5, "pop": 0.2})
+    # one rough genre weighs as much as a detailed list, and a 4 stays a liked album next to a 5
+    vector = mm.taste_vector({"a": 5, "b": 4, "c": 4}, {}, {"a": [("rock", 100), ("blues", 30)], "b": [("hip hop", 40)],
+                                                            "c": [("hip hop", 40)]})
+    assert vector["hip hop"] == pytest.approx(1.2) and vector["hip hop"] > vector["rock"]
 
 
 def test_diversity_2_4():
@@ -31,6 +36,8 @@ def test_diversity_2_4():
 
 def test_mainstream_2_5():
     assert mm.mainstream([1000, 100_000], 1000, 100_000) == pytest.approx(0.5)
+    assert mm.mainstream([1000, 0], 1000, 100_000) == 0
+    assert mm.mainstream([0, 0], 1000, 100_000) is None is mm.mainstream([], 0, 0)  # not measured
 
 
 def test_compatibility_2_6():

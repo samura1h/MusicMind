@@ -31,7 +31,7 @@ function MusicMindChart() {
             <Select id="genre" label="Жанр" value={genre} onChange={(v) => update("genre", v)} options={[{ value: "", label: "Усі жанри" }, ...genreOptions(allTags(db.albums))]} />
             <Select id="decade" label="Десятиліття" value={decade} onChange={(v) => update("decade", v)} options={[{ value: "", label: "Усі роки" }, ...decades.map((d) => ({ value: String(d), label: `${d}-ті` }))]} />
       </div>
-      <p className="mb-4 max-w-[62ch] text-sm text-ink-2">Порядок — за зваженим рейтингом: альбом із кількома оцінками не обійде класику з сотнями.</p>
+      <p className="mb-4 max-w-[62ch] text-sm text-ink-2">Порядок — за середньою оцінкою. Якщо вона однакова, вище альбом, який оцінило більше людей.</p>
 
       {rows.length === 0 ? (
         <EmptyState icon={<BarChart3 size={22} />} title="За цими фільтрами альбомів немає">Спробуйте інше десятиліття або приберіть жанр.</EmptyState>
@@ -42,7 +42,7 @@ function MusicMindChart() {
             <li key={album.id} className="relative isolate w-[72%] min-w-0 shrink-0 snap-start sm:w-auto rounded-[var(--radius-lg)] border border-line bg-surface p-5">
               <Backdrop album={album} />
               <p className="num mb-3 text-3xl font-bold">{i + 1}</p>
-              <AlbumCard album={album} rating={stats.shown} />
+              <AlbumCard album={album} rating={stats.avg} />
               <div className="mt-3"><QuickRate album={album} /></div>
             </li>
           ))}
@@ -58,7 +58,7 @@ function MusicMindChart() {
                     <p className="num text-ink-2">середня {decimal(stats.avg)}</p>
                     <p className="num text-ink-3">{count(stats.count, ["оцінка", "оцінки", "оцінок"])}</p>
                   </div>
-                  <ScoreBadge value={stats.shown} />
+                  <ScoreBadge value={stats.avg} />
                 </div>
               } />
             </li>

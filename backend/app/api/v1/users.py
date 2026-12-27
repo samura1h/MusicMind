@@ -3,13 +3,27 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.core.deps import DB, CurrentUser, OptionalUser, Writer
-from app.core.errors import AppError, not_found
+from app.core.errors import AppError, forbidden, not_found
+from app.core.rate_limiter import hit
+from app.core.security import verify_password
 from app.integrations import apple
-from app.models import Album, Artist, Avatar, ExternalAccount, FavouriteArtist, Follow, Listen, Rating, Review, User
+from app.models import (
+    Album,
+    Artist,
+    Avatar,
+    ExternalAccount,
+    FavouriteAlbum,
+    FavouriteArtist,
+    Follow,
+    Listen,
+    Rating,
+    Review,
+    User,
+)
 from app.repositories import catalog as catalog_repo
 from app.repositories import ratings as ratings_repo
-from app.schemas import MAX_FAVOURITES, ArtistsIn, ProfilePatch, TopIn
-from app.services import avatars, genres, notify, serialize, snapshot, weekly
+from app.schemas import MAX_FAVOURITES, AccountRemoval, ArtistsIn, ProfilePatch, TopIn
+from app.services import accounts, avatars, daily, editions, genres, notify, serialize, snapshot
 from app.workers import queue
 
 router = APIRouter(tags=["users"])
@@ -35,8 +49,21 @@ async def patch_me(data: ProfilePatch, user: Writer, db: DB):
             raise AppError(409, "username_taken", "Такий нікнейм уже зайнятий")
     for key, value in data.model_dump(exclude_none=True).items():
         setattr(user, key, value)
+    if "birth_date" in data.model_fields_set:
+        user.birth_date = data.birth_date
     await db.commit()
     return serialize.user(user)
+
+
+@router.delete("/users/me", status_code=204)
+async def delete_me(data: AccountRemoval, user: CurrentUser, db: DB, response: Response):
+    if not await hit(f"delete:{user.id}", 5, 15 * 60):
+        raise AppError(429, "too_many_attempts", "Забагато спроб. Спробуйте за 15 хвилин")
+    if not verify_password(data.password, user.password_hash):
+        raise forbidden("Неправильний пароль")
+    await accounts.remove(db, user)
+    response.delete_cookie("mm_refresh", path="/api/v1/auth")
+    await queue.enqueue("refresh_stats")
 
 
 @router.put("/users/me/avatar")
@@ -96,7 +123,7 @@ async def put_artists(data: ArtistsIn, user: Writer, db: DB):
     if ids != before:
         await db.execute(delete(FavouriteArtist).where(FavouriteArtist.user_id == user.id))
         db.add_all(FavouriteArtist(user_id=user.id, artist_id=i, position=n) for n, i in enumerate(ids))
-        await weekly.forget(db, user.id)
+        await daily.forget(db, user.id)
         await db.commit()
         if ids:
             await queue.enqueue("refresh_recommendations", user.id)
@@ -104,7 +131,7 @@ async def put_artists(data: ArtistsIn, user: Writer, db: DB):
 
 
 async def _advise_later(user_id: str) -> None:
-    # several hearts in a row are answered by one refresh; this week's album stays
+    # several hearts in a row are answered by one refresh; today's album stays
     await queue.enqueue("refresh_recommendations", user_id, _defer_by=60, _job_id=f"advice:{user_id}")
 
 
@@ -133,6 +160,25 @@ async def remove_artist(artist_id: str, user: Writer, db: DB):
     await db.commit()
     if removed.rowcount:
         await _advise_later(user.id)
+
+
+@router.put("/users/me/albums/{album_id}", status_code=204)
+async def love_album(album_id: str, user: Writer, db: DB):
+    """The heart on an album."""
+    album = await db.get(Album, album_id)
+    if album is None:
+        raise not_found("Альбом не знайдено")
+    main = await editions.root(db, album)
+    await db.execute(insert(FavouriteAlbum).values(user_id=user.id, album_id=main.id).on_conflict_do_nothing())
+    await db.commit()
+
+
+@router.delete("/users/me/albums/{album_id}", status_code=204)
+async def unlove_album(album_id: str, user: Writer, db: DB):
+    same = select(Album.id).where(func.coalesce(Album.main_album_id, Album.id) == album_id)
+    await db.execute(delete(FavouriteAlbum).where(
+        FavouriteAlbum.user_id == user.id, FavouriteAlbum.album_id.in_(same)))
+    await db.commit()
 
 
 @router.get("/users/{username}")

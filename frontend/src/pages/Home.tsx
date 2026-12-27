@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { FriendsActivity } from "@/components/FriendsActivity";
 import { albumsById, artistOf, useDb, usersById } from "@/api/db";
 import { AlbumCard } from "@/components/cards";
-import { WeeklyAlbum } from "@/components/WeeklyAlbum";
+import { DailyAlbum } from "@/components/DailyAlbum";
 import { RateRound } from "@/components/RateRound";
 import { Backdrop } from "@/components/Backdrop";
 import { useMyCovers } from "@/components/CoverFan";
@@ -40,13 +40,13 @@ export default function Home() {
       <div className="mt-8 grid grid-cols-1 gap-10 lg:grid-cols-[1fr_340px]">
         <div className="min-w-0">
           <RateRound />
-          <WeeklyAlbum />
+          <DailyAlbum />
 
           {(recs.length > 0 || db.favouriteArtists.length > 0) && <Section title="Радить MusicMind" action={<TextLink to="/me/taste">Усі рекомендації</TextLink>} className="mt-12">
             {!recs.length && db.favouriteArtists.length > 0 && <p role="status" className="text-sm text-ink-2">Добираємо музику за вашими виконавцями. Поради з'являться за хвилину-дві.</p>}
             <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3">
               {recs.map((r) => (
-                <AlbumCard key={r.album.id} album={r.album} rating={db.stats(r.album.id).shown} caption={r.why[0].toUpperCase() + r.why.slice(1)} />
+                <AlbumCard key={r.album.id} album={r.album} rating={db.stats(r.album.id).avg} caption={r.why[0].toUpperCase() + r.why.slice(1)} />
               ))}
             </div>
           </Section>}
@@ -54,7 +54,7 @@ export default function Home() {
           <Section title="Найвище оцінене" action={<TextLink to="/charts">Чарти</TextLink>}>
             <div className="grid grid-cols-3 gap-x-4 gap-y-6 sm:grid-cols-6">
               {trending.map(({ album, stats }) => (
-                <AlbumCard key={album.id} album={album} rating={stats.shown} />
+                <AlbumCard key={album.id} album={album} rating={stats.avg} />
               ))}
             </div>
           </Section>

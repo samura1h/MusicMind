@@ -3,6 +3,18 @@ import { duration } from "@/lib/format";
 import { cn } from "@/lib/cn";
 
 /** Радар 8 найсильніших жанрів профілю смаку (формула 2.3), нормовано до 0–100. */
+/** Довгий жанр пишемо у два рядки: на телефоні в один він не вміщається. */
+function GenreTick({ x = 0, y = 0, textAnchor, payload }: { x?: number | string; y?: number | string; textAnchor?: "start" | "middle" | "end" | "inherit"; payload?: { value: string } }) {
+  const words = (payload?.value ?? "").split(" ");
+  const half = Math.ceil(words.length / 2);
+  const lines = words.length > 1 ? [words.slice(0, half).join(" "), words.slice(half).join(" ")] : words;
+  return (
+    <text x={x} y={y} textAnchor={textAnchor} fill="var(--color-ink-2)" fontSize={12}>
+      {lines.map((line, i) => <tspan key={i} x={x} dy={i ? 14 : lines.length > 1 ? -3 : 4}>{line}</tspan>)}
+    </text>
+  );
+}
+
 export function TasteRadar({ tags, compareTags, compareName }: {
   tags: [string, number][]; compareTags?: Record<string, number>; compareName?: string;
 }) {
@@ -19,7 +31,7 @@ export function TasteRadar({ tags, compareTags, compareName }: {
       <ResponsiveContainer width="100%" height="100%">
         <RadarChart data={data} outerRadius="66%" margin={{ top: 8, right: 36, bottom: 8, left: 36 }}>
           <PolarGrid stroke="var(--color-line)" />
-          <PolarAngleAxis dataKey="tag" tick={{ fill: "var(--color-ink-2)", fontSize: 12 }} />
+          <PolarAngleAxis dataKey="tag" tick={(props) => <GenreTick {...props} />} />
           {compareTags && (
             <Radar name={compareName} dataKey="other" stroke="var(--color-series-2)" fill="var(--color-series-2)" fillOpacity={0.14} strokeWidth={1.5} isAnimationActive={false} />
           )}

@@ -113,7 +113,7 @@ async def test_album_refresh_keeps_track_ids(client, album, monkeypatch):
         assert (rows["Alison"].id, rows["Alison"].position) == (old.id, 1)
 
 
-async def test_rated_songs_move_the_album_score(client, album):
+async def test_rated_songs_move_the_personal_score_only(client, album):
     me, other = await sign_up(client, "anna"), await sign_up(client, "boris")
     async with Session() as db:
         db.add_all(tracks := [Track(album_id=album, title=f"T{n}", position=n) for n in range(4)])
@@ -124,14 +124,15 @@ async def test_rated_songs_move_the_album_score(client, album):
         return (await client.put(f"{API}/ratings", json=body, headers=who["headers"])).json()["id"]
 
     async def check(mine: float | None, others: float | None = 4):
-        """The same numbers in the snapshot, on the album page, in the chart and in the database view."""
+        """The score with songs is personal; the rating of the site is the mean of what people have set."""
+        plain = 4 if mine is None else (3 + 4) / 2
         given = [x for x in (mine, others) if x is not None]
         mean = sum(given) / len(given)
         data = (await client.get(f"{API}/snapshot")).json()
         assert sorted(r["value"] for r in data["ratings"]) == pytest.approx(sorted(given))
-        assert (await client.get(f"{API}/albums/{album}")).json()["stats"]["avg"] == pytest.approx(mean)
+        assert (await client.get(f"{API}/albums/{album}")).json()["stats"]["avg"] == plain
         row = (await client.get(f"{API}/charts")).json()[0]
-        assert (row["count"], row["avg"], row["weighted"]) == (len(given), pytest.approx(mean), pytest.approx(mean))
+        assert (row["count"], row["avg"]) == (len(given), plain)
         async with Session() as db:
             await ratings_repo.refresh_album_stats(db)
             view = (await db.execute(text("SELECT ratings_count, avg_score, weighted FROM album_stats"))).one()

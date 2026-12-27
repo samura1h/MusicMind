@@ -180,7 +180,7 @@ export function AppShell() {
         </div>
       </aside>
 
-      <div className="min-w-0 overflow-x-clip pb-20 md:pb-0">
+      <div className="min-w-0 overflow-x-clip pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0">
         <header className="sticky top-0 z-30 border-b border-line bg-ground/85 backdrop-blur-md">
           <div className="mx-auto flex h-16 max-w-[1180px] items-center gap-4 px-4 md:px-8">
             <Logo className="md:hidden" />
@@ -188,6 +188,7 @@ export function AppShell() {
             <div className="ml-auto flex items-center gap-1">
               <Link to="/search" className="grid h-10 w-10 place-items-center text-ink-2 md:hidden" aria-label="Пошук"><Search size={20} /></Link>
               {signedIn && <Notices key={db.me.id} />}
+              {db.me.role !== "user" && <Link to="/admin" className="grid h-10 w-10 place-items-center text-ink-2 md:hidden" aria-label="Модерація"><Shield size={20} /></Link>}
               <Link to="/settings" className="grid h-10 w-10 place-items-center text-ink-2 md:hidden" aria-label="Налаштування"><Settings size={20} /></Link>
             </div>
           </div>
@@ -201,7 +202,7 @@ export function AppShell() {
       <WarmLight />
 
       {/* Нижня навігація (телефон) */}
-      <nav aria-label="Основна навігація" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-rail/95 backdrop-blur-md md:hidden">
+      <nav aria-label="Основна навігація" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-rail/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden">
         {[...nav.slice(0, 4), { to: profilePath, label: "Профіль", icon: UserRound, end: false }].map(({ to, label, icon: Icon, end }) => (
           <NavLink key={to} to={to} end={end} className={({ isActive }) => cn("flex h-16 flex-col items-center justify-center gap-1 text-[11px]", isActive ? "text-accent" : "text-ink-3")}>
             <Icon size={20} aria-hidden="true" />{label}

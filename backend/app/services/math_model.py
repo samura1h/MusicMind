@@ -9,6 +9,7 @@ PICKED_GENRES = 0.5
 UNPOPULAR = 0.1
 NOT_MEASURED = 0.3  # popularity of an album Last.fm has not told about
 NEUTRAL = 2.5  # the middle of the scale: such an album is neither liked nor disliked
+USUAL = 3.5  # C of (2.7): an album without votes of like-minded people; not the mean of the site, which others move
 REPEAT = 0.85  # each next advice for the same reason is worth less
 SPREAD_TOP = 60  # how many places of the list are mixed
 TRACKS_ENOUGH = 0.8  # share of rated songs that is enough to rate the album itself
@@ -41,24 +42,30 @@ def weighted_rating(avg: float, votes: int, global_avg: float, m: int = MIN_VOTE
     return votes / (votes + m) * avg + m / (votes + m) * global_avg
 
 
-def personal_weight(score: float | None, user_avg: float, plays: int, max_plays: int,
+def personal_weight(score: float | None, plays: int, max_plays: int,
                     beta: float = LISTEN_WEIGHT) -> float:
-    """Formula (2.2): rating relative to the user's own mean plus listening share."""
-    rating_part = 0.0 if score is None else (score - user_avg) / 2.5
+    """Formula (2.2): rating relative to the middle of the scale plus listening share.
+    Not to the person's own mean: a 4 of somebody who rates high is still a liked album."""
+    rating_part = 0.0 if score is None else (score - NEUTRAL) / NEUTRAL
     listen_part = beta * log(1 + plays) / log(1 + max_plays) if max_plays > 0 else 0.0
     return rating_part + listen_part
+
+
+def shares(tags: list[tuple[str, int]]) -> list[tuple[str, float]]:
+    """Weights of genres relative to the main one, so an album with a single rough genre counts as much as others."""
+    top = max((weight for _, weight in tags), default=0)
+    return [(tag, weight / top) for tag, weight in tags] if top > 0 else []
 
 
 def taste_vector(scores: dict[str, float], plays: dict[str, int],
                  album_tags: dict[str, list[tuple[str, int]]]) -> dict[str, float]:
     """Formula (2.3): sum of personal weights times tag weights."""
-    user_avg = mean(scores.values())
     max_plays = max(plays.values(), default=0)
     vector: dict[str, float] = {}
     for album in scores.keys() | plays.keys():
-        q = personal_weight(scores.get(album), user_avg, plays.get(album, 0), max_plays)
-        for tag, weight in album_tags.get(album, []):
-            vector[tag] = vector.get(tag, 0.0) + q * weight / 100
+        q = personal_weight(scores.get(album), plays.get(album, 0), max_plays)
+        for tag, share in shares(album_tags.get(album, [])):
+            vector[tag] = vector.get(tag, 0.0) + q * share
     return vector
 
 
@@ -82,10 +89,11 @@ def diversity(vector: dict[str, float]) -> float:
     return -sum(v / total * log(v / total) for v in values) / log(len(values))
 
 
-def mainstream(listeners: list[int], min_listeners: int, max_listeners: int) -> float:
-    """Formula (2.5): mean log-popularity, normalised between the least and most popular album."""
-    if min_listeners <= 0 or max_listeners <= 0:
-        return 0.0
+def mainstream(listeners: list[int], min_listeners: int, max_listeners: int) -> float | None:
+    """Formula (2.5): mean log-popularity, normalised between the least and most popular album.
+    None while no album of the person is measured: that is not the same as the underground."""
+    if min_listeners <= 0 or max_listeners <= 0 or not any(x > 0 for x in listeners):
+        return None
     low, high = log10(min_listeners), log10(max_listeners)
     return mean((log10(x) - low) / (high - low) if high > low else 0.0 for x in listeners if x > 0)
 
@@ -191,8 +199,8 @@ def with_picked(vector: dict[str, float], favourites: dict[str, float],
     vector, favourites = dict(vector), dict(favourites)
     for artist, tags in picked.items():
         favourites[artist] = favourites.get(artist, 0.0) + PICKED_ARTIST
-        for tag, weight in tags:
-            vector[tag] = vector.get(tag, 0.0) + PICKED_GENRES * weight / 100
+        for tag, share in shares(tags):
+            vector[tag] = vector.get(tag, 0.0) + PICKED_GENRES * share
     return vector, favourites
 
 

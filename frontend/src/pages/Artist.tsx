@@ -89,7 +89,7 @@ export default function ArtistPage() {
               const s = db.stats(a.id);
               return (
                 <div key={a.id} className="min-w-0">
-                  <AlbumCard album={a} rating={s.count > 0 ? s.shown : undefined} />
+                  <AlbumCard album={a} rating={s.count > 0 ? s.avg : undefined} />
                   <div className="mt-2"><QuickRate album={a} /></div>
                 </div>
               );

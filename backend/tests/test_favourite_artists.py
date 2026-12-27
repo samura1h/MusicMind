@@ -50,7 +50,8 @@ async def test_choice_gives_recommendations(client, jobs):
     assert saved.status_code == 200 and jobs == [("refresh_recommendations", (me["id"],))]
     assert await advised() == {"Slowdive", "Ride", "Mogwai"}
     profile = (await client.get(f"{API}/analytics/me/profile", headers=me["headers"])).json()
-    assert profile["topTags"] == []  # the taste itself is counted from ratings and plays only
+    assert profile["topTags"] == [["shoegaze", 0.5]]  # the picked artist is on the genre chart
+    assert profile["vector"] == {}  # people are compared by ratings and plays only
     await client.put(f"{API}/users/me/artists", json=pick(ids["Slowdive"]), headers=me["headers"])
     assert len(jobs) == 1  # nothing changed
     await client.put(f"{API}/users/me/artists", json={"artists": []}, headers=me["headers"])
@@ -148,7 +149,7 @@ async def test_picked_deezer_artists_join_the_catalogue(client):
 
 def test_picked_artists_in_2_7():
     vector, weights = mm.with_picked({"rock": 1.0}, {"a": 2.0}, {"a": [("rock", 50)], "b": [("doom", 100)]})
-    assert vector == pytest.approx({"rock": 1.25, "doom": 0.5})  # 1 + 0.5 * 50 / 100
+    assert vector == pytest.approx({"rock": 1.5, "doom": 0.5})  # rock is the main genre of "a"
     assert weights == {"a": 7.0, "b": 5.0}
 
 

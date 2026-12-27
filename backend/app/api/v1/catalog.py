@@ -40,7 +40,6 @@ async def _album_page(db: DB, album: Album) -> dict:
     if album.mbid and album.fetched_at and datetime.now(UTC) - album.fetched_at > catalog.STALE_AFTER:
         await queue.enqueue("refresh_album", album.id)  # show old data, refresh in background
     stats = await ratings_repo.stats(db, album.id)
-    stats["weighted"] = mm.weighted_rating(stats["avg"], stats["count"], stats.pop("global_avg"))
     return (await album_payloads(db, [album]))[0] | {"stats": stats}
 
 
@@ -118,7 +117,7 @@ async def artist_similar(artist_id: str, db: DB):
 @router.get("/charts")
 async def charts(db: DB, period: Literal["all", "year", "month"] = "all", genre: str | None = None,
                  year: int | None = None, page: int = Query(1, ge=1), size: int = Query(20, ge=1, le=50)):
-    """Chart by the weighted rating, formula (2.1)."""
+    """Chart by the plain mean of the ratings; of equal means the one with more ratings goes first."""
     key = ("chart", period, genre, year, page, size, datetime.now(UTC).date())
     return Response(await unchanged(db, key, lambda: _chart(db, period, genre, year, page, size)),
                     media_type="application/json")
@@ -128,12 +127,10 @@ async def _chart(db: DB, period: str, genre: str | None, year: int | None, page:
     where = []
     if period != "all":
         where.append(Rating.updated_at >= datetime.now(UTC) - timedelta(days=365 if period == "year" else 30))
-    values = await ratings_repo.all_values(db)
     scores: dict[str, list[float]] = {}
-    for user_id, album_id in await db.execute(
-            ratings_repo.shown_ratings(Rating.user_id, Rating.target_id).where(*where)):
-        scores.setdefault(album_id, []).append(values[user_id, album_id])
-    global_avg = mm.mean(v for own in scores.values() for v in own)
+    for album_id, score in await db.execute(
+            ratings_repo.shown_ratings(Rating.target_id, Rating.score).where(*where)):
+        scores.setdefault(album_id, []).append(score)
     stmt = select(Album).where(Album.id.in_(scores))
     if genre:
         stmt = stmt.where(Album.id.in_(select(AlbumTag.album_id).join(Tag)
@@ -143,9 +140,9 @@ async def _chart(db: DB, period: str, genre: str | None, year: int | None, page:
     rows = []
     for album in await db.scalars(stmt):
         own = scores[album.id]
-        rows.append((album, len(own), mm.mean(own), mm.weighted_rating(mm.mean(own), len(own), global_avg)))
-    rows.sort(key=lambda r: (-r[3], -r[1], r[0].title))
+        rows.append((album, len(own), mm.mean(own)))
+    rows.sort(key=lambda r: (-r[2], -r[1], r[0].title))
     rows = rows[(page - 1) * size:page * size]
     albums = await album_payloads(db, [r[0] for r in rows])
-    return JSONResponse([{"album": a, "count": r[1], "avg": r[2], "weighted": r[3]}
+    return JSONResponse([{"album": a, "count": r[1], "avg": r[2]}
                          for a, r in zip(albums, rows, strict=True)]).body

@@ -156,8 +156,8 @@ export default function FavouriteArtistsPage() {
                 <li key={g.id}>
                   <button type="button" aria-pressed={on} onClick={() => setChosen(on ? chosen.filter((x) => x !== g.id) : [...chosen, g.id])}
                     className={cn("pressable relative flex h-28 w-full items-start overflow-hidden rounded-[var(--radius-lg)] border bg-surface p-4 text-left", on ? "border-accent ring-1 ring-accent" : "border-line hover:border-line-strong")}>
-                    <span className="relative z-10 text-lg font-semibold leading-tight">{g.name}</span>
-                    <img src={g.imageUrl} alt="" loading="lazy" className="absolute -bottom-5 -right-5 h-24 w-24 rounded-full bg-raised object-cover" />
+                    <span className="relative z-10 text-lg font-semibold leading-tight [text-shadow:0_1px_6px_var(--color-ground)]">{g.name}</span>
+                    <img src={g.imageUrl} alt="" loading="lazy" className="absolute -bottom-5 -right-5 h-20 w-20 rounded-full sm:h-24 sm:w-24 bg-raised object-cover" />
                     {on && <span className="absolute bottom-3 left-4 grid h-6 w-6 place-items-center rounded-full bg-accent text-accent-ink"><Check size={14} aria-hidden="true" /></span>}
                   </button>
                 </li>
