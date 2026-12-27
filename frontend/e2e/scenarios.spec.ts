@@ -3,11 +3,15 @@ import { expect, test, type Page } from "@playwright/test";
 const stamp = Date.now().toString(36);
 const password = "password123";
 
+// Дискографії сайт добирає з Deezer: у тестах цей запит підмінено
+test.beforeEach(({ page }) => page.route("**/api/v1/artists/*/albums", (r) => r.fulfill({ json: { added: 0 } })));
+
 async function register(page: Page, name: string) {
   await page.goto("/register");
   await page.getByLabel("Email").fill(`${name}@example.com`);
   await page.getByLabel("Пароль").fill(password);
   await page.getByRole("button", { name: "Зареєструватися", exact: true }).click();
+  await page.getByRole("button", { name: "Пропустити" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toContainText(name);
 }
 
@@ -35,23 +39,141 @@ test("реєстрація → пошук → оцінка → рецензія"
   await page.reload();
   await expect(page.getByRole("slider", { name: "Альбом загалом" })).toHaveAttribute("aria-valuenow", "5");
   await expect(mine).toHaveCount(0);
+  await page.goto("/me/taste");
+  const cover = page.getByRole("link", { name: "Loveless, My Bloody Valentine" });
+  const still = await cover.locator("span").first().getAttribute("style");
+  await cover.hover();
+  await expect(cover.locator("span").first()).not.toHaveAttribute("style", still!);
+  await expect(page.getByLabel("Мої оцінки в цифрах")).toContainText("Альбомів оцінено1");
+  const genres = page.locator("section", { has: page.getByRole("heading", { name: "Оцінки за жанрами" }) });
+  await expect(genres.getByRole("listitem")).toHaveText(["Інді1сер. 5,0"]);
 });
 
-test("імпорт Last.fm з прогресом (відповіді Last.fm підмінені)", async ({ page }) => {
-  await register(page, `e2e_import_${stamp}`);
-  await page.route("**/api/v1/snapshot", async (route) => {
-    const response = await route.fetch();
-    const data = await response.json();
-    data.integrations.lastfm = { enabled: true };
-    await route.fulfill({ response, json: data });
-  });
-  const job = { id: "job1", provider: "lastfm", total: 4, error: null };
-  await page.route("**/api/v1/integrations/lastfm", (r) => r.fulfill({ status: 202, json: { ...job, status: "queued", done: 0 } }));
-  await page.route("**/api/v1/import-jobs/job1", (r) => r.fulfill({ json: { ...job, status: "done", done: 4 } }));
+test("після реєстрації вибираємо жанр і виконавців, і з'являються поради", async ({ page }) => {
+  await page.route("**/api/v1/genres/indie/artists", (r) => r.fulfill({ json: [
+    { deezer: 399, name: "Radiohead", imageUrl: null }, { deezer: 569, name: "The Strokes", imageUrl: null }] }));
+  await page.goto("/register");
+  await expect(page.getByText(/Spotify|Last\.fm/)).toHaveCount(0); // лише email і пароль
+  await page.getByLabel("Email").fill(`e2e_pick_${stamp}@example.com`);
+  await page.getByLabel("Пароль").fill(password);
+  await page.getByRole("button", { name: "Зареєструватися", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Яка музика вам подобається?" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Далі" })).toBeDisabled();
+  await page.getByRole("button", { name: "Інді та альтернатива" }).click();
+  await page.getByRole("button", { name: "Далі" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Кого ви любите слухати?" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Готово" })).toBeDisabled();
+  await page.getByRole("button", { name: "Radiohead", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Radiohead", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Готово" }).click();
+  const recs = page.locator("section", { has: page.getByRole("heading", { name: "Радить MusicMind" }) });
+  await expect(recs.getByRole("link").nth(1)).toBeVisible(); // перше посилання — «Усі рекомендації»
+  await expect(page.getByText("Оцініть, якщо слухали, або пропустіть")).toBeVisible(); // оцінити теж пропонуємо дібране для людини
+  await expect(page.getByText("Дібрано для вас за вашими жанрами")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Для вас" })).toHaveCount(0);
+  await page.goto("/me/taste");
+  await expect(page.getByText(/Схоже на Radiohead|Популярне в жанрі|Бо вам подобається/).first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Радить MusicMind" })).toBeVisible();
+  await expect(page.getByText(/Підключити Last\.fm|Профіль смаку ще порожній/)).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /статистика|Підсумки року/i })).toHaveCount(0);
+  await page.goto("/me/artists");
+  await expect(page.getByRole("button", { name: "Прибрати: Radiohead" })).toBeVisible();
+});
+
+test("сайт і сервер радять людині те саме й у тому самому порядку", async ({ page }) => {
+  for (const name of ["sofia", "marta"]) {
+    await page.context().clearCookies();
+    await page.goto("/login");
+    await page.getByLabel("Email").fill(`${name}@example.com`);
+    await page.getByLabel("Пароль").fill("musicmind-demo");
+    await page.getByRole("button", { name: "Увійти", exact: true }).click();
+    await expect(page).not.toHaveURL(/login/);
+    await expect(async () => { // інші тести саме зараз можуть додавати оцінки
+      const answer = page.waitForResponse("**/api/v1/snapshot");
+      await page.goto("/me/taste");
+      const headers = { authorization: (await (await answer).request().allHeaders()).authorization };
+      const { items } = await (await page.request.get("/api/v1/recommendations", { headers })).json();
+      const shown = page.getByRole("region", { name: "Радить MusicMind" }).getByRole("listitem");
+      expect(items.length).toBeGreaterThan(3);
+      await expect(shown).toHaveCount(Math.min(items.length, 12)); // решта — за кнопкою «Показати ще»
+      const titles = await shown.locator("a.block.truncate.font-semibold").allTextContents();
+      expect(titles).toEqual(items.slice(0, 12).map((x: { title: string }) => x.title));
+    }).toPass({ timeout: 30_000 });
+  }
+});
+
+test("жанри поділені на групи, у групі є піджанри й артисти", async ({ page }) => {
+  await page.goto("/search");
+  await page.getByRole("link", { name: /^Інді/ }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Інді" })).toBeVisible();
+  const subs = page.getByRole("list", { name: "Піджанри" });
+  await expect(subs.getByRole("button", { name: /metal|hip hop/ })).toHaveCount(0);
+  await subs.getByRole("button", { name: /^shoegaze/ }).click();
+  await expect(page.getByRole("link", { name: /Loveless/ }).first()).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Люди/ })).toHaveCount(0);
+  await page.getByRole("tab", { name: /^Артисти [1-9]/ }).click();
+  await expect(page.getByRole("link", { name: /Slowdive/ })).toBeVisible();
+  await page.goto("/search?q=Loveless"); // порожніх вкладок немає
+  await expect(page.getByRole("link", { name: /Loveless/ }).first()).toBeVisible();
+  await expect(page.getByRole("tab", { name: / 0$/ })).toHaveCount(0);
+  await page.goto("/search?q=marta&tab=artists"); // порожня вкладка веде туди, де є результати
+  await expect(page.getByRole("link", { name: /@marta/ })).toBeVisible();
+});
+
+test("налаштування: перегляд змінюється одразу, зберігаємо лише зміни", async ({ page }) => {
+  const name = `e2e_set_${stamp}`;
+  await register(page, name);
   await page.goto("/settings");
-  await page.getByLabel("Нікнейм на Last.fm").fill("listener");
-  await page.getByRole("button", { name: "Імпортувати" }).click();
-  await expect(page.getByText("Імпорт завершено")).toBeVisible();
+  const preview = page.getByRole("region", { name: "Так вас бачать інші" });
+  const save = page.getByRole("button", { name: "Зберегти", exact: true });
+  await expect(save).toBeDisabled();
+  await page.getByLabel("Ім'я").fill("Нічний слухач");
+  await page.getByLabel("Про себе").fill("Платівки після опівночі");
+  await expect(preview).toContainText("Нічний слухач");
+  await expect(preview).toContainText("Платівки після опівночі");
+  await page.getByRole("button", { name: "Скасувати" }).click();
+  await expect(preview).not.toContainText("Нічний слухач");
+  await page.getByLabel("Ім'я").fill("Нічний слухач");
+  await save.click();
+  await expect(page.getByText("Профіль збережено")).toBeVisible();
+  await expect(save).toBeDisabled();
+  await page.reload();
+  await expect(page.getByLabel("Ім'я")).toHaveValue("Нічний слухач");
+  await expect(page.getByText(`${name}@example.com`)).toBeVisible();
+});
+
+test("сердечко додає виконавця до улюблених і прибирає", async ({ page }) => {
+  await register(page, `e2e_heart_${stamp}`);
+  await page.goto("/search?q=Slowdive&tab=artists");
+  const heart = page.getByRole("button", { name: "Улюблений виконавець: Slowdive" });
+  await expect(heart).toHaveAttribute("aria-pressed", "false");
+  await heart.click();
+  await expect(page.getByText("Slowdive: додано до улюблених")).toBeVisible();
+  await expect(heart).toHaveAttribute("aria-pressed", "true");
+  await page.goto("/settings");
+  await page.getByRole("region", { name: "Улюблені виконавці" }).getByRole("link", { name: /Slowdive/ }).click();
+  await page.getByRole("button", { name: "В улюблених" }).click();
+  await expect(page.getByRole("button", { name: "Додати до улюблених" })).toBeVisible();
+  await page.goto("/settings");
+  await expect(page.getByText("Ви ще нікого не вибрали")).toBeVisible();
+});
+
+test("аватарка: завантажити, побачити в профілі, прибрати", async ({ page }) => {
+  const name = `e2e_photo_${stamp}`;
+  await register(page, name);
+  await page.goto("/settings");
+  await expect(page.getByText("Last.fm", { exact: true }).and(page.getByRole("heading"))).toHaveCount(0);
+  await page.getByLabel("Фото профілю").setInputFiles("public/icon-512.png");
+  await expect(page.getByText("Фото оновлено")).toBeVisible();
+  await page.goto(`/u/${name}`);
+  const photo = page.getByRole("main").locator('img[src*="/avatar?v="]').first();
+  await expect(photo).toBeVisible();
+  expect(await photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(512);
+  await page.goto("/settings");
+  await page.getByLabel("Фото профілю").setInputFiles({ name: "x.png", mimeType: "image/png", buffer: Buffer.from("not a picture") });
+  await expect(page.getByText(/Не вдалося відкрити фото/)).toBeVisible();
+  await page.getByRole("button", { name: "Прибрати", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Завантажити фото" })).toBeVisible();
 });
 
 test("створення списку й додавання альбому", async ({ page }) => {
@@ -107,7 +229,7 @@ test("скарга на рецензію → модератор приховує
 test("гість не може оцінити", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  for (const path of ["/", "/charts", "/charts?tab=local", "/search?q=a", "/me/taste", "/me/discover", "/settings", "/u/sofia"]) {
+  for (const path of ["/", "/charts", "/charts?tab=local", "/search?q=a", "/me/taste", "/settings", "/u/sofia"]) {
     await page.goto(path);
     await expect(page.locator("main")).toBeVisible();
   }
@@ -117,7 +239,7 @@ test("гість не може оцінити", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("друзі зі Spotify та їхній останній трек (відповіді API підмінені)", async ({ page }) => {
+test("друзі з Last.fm та їхній останній трек (відповіді API підмінені)", async ({ page }) => {
   const following: string[] = [];
   await page.route("**/api/v1/auth/refresh", (r) => r.fulfill({ json: { access_token: "fake" } }));
   await page.route("**/api/v1/snapshot", async (route) => {
@@ -125,10 +247,10 @@ test("друзі зі Spotify та їхній останній трек (від�
     delete headers.authorization;
     const response = await route.fetch({ headers });
     const data = await response.json();
-    const person = (id: string, displayName: string, spotify: boolean) =>
-      ({ id, username: id, displayName, role: "user", joined: "2026-01-01", hue: 200, favorites: [], spotify });
+    const person = (id: string, displayName: string, connected: boolean) =>
+      ({ id, username: id, displayName, role: "user", joined: "2026-01-01", hue: 200, favorites: [], connected });
     data.me = { ...person("me", "Я", true), email: "me@example.com" };
-    data.users = [...data.users, data.me, person("real", "Справжній друг", true), person("demo", "Без Spotify", false)];
+    data.users = [...data.users, data.me, person("real", "Справжній друг", true), person("demo", "Без Last.fm", false)];
     data.following = following;
     await route.fulfill({ response, json: data });
   });
@@ -140,7 +262,7 @@ test("друзі зі Spotify та їхній останній трек (від�
   await page.goto("/");
   const panel = page.getByRole("complementary", { name: "Що слухають друзі" });
   await expect(panel.getByRole("button", { name: /^Стежити за/ })).toHaveCount(1);
-  await expect(panel.getByText("Без Spotify")).toHaveCount(0);
+  await expect(panel.getByText("Без Last.fm")).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "Запросити друга" })).toBeVisible();
   await panel.getByRole("button", { name: "Стежити за Справжній друг" }).click();
   await expect(panel.getByText("Alison")).toBeVisible();
@@ -163,11 +285,6 @@ async function pretend(page: Page, id: () => string) {
 
 test("статистика: час, графіки, списки й порожній період", async ({ page }) => {
   await pretend(page, () => "me");
-  const sent: { plays: object[]; last: boolean }[] = [];
-  await page.route("**/api/v1/integrations/spotify/history", (route) => {
-    sent.push(route.request().postDataJSON());
-    return route.fulfill({ json: { added: 2 } });
-  });
   const hour = 3_600_000;
   const top = { plays: 12, ms: hour };
   await page.route("**/api/v1/analytics/me/listening?*", (route) => {
@@ -177,10 +294,9 @@ test("статистика: час, графіки, списки й порожн
     const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((x) => String(x).padStart(2, "0")).join("-");
     const full = period !== "week";
     return route.fulfill({ json: {
-      period, date: query.get("day") ?? today, since: sent.length ? "2020-01-01" : new Date(Date.now() - 5 * 24 * hour).toISOString().slice(0, 10), totalMs: query.get("day") ? 1.25 * hour : full ? 26.5 * hour : 0, plays: full ? 412 : 0, estimated: full ? 9 : 0,
+      period, date: query.get("day") ?? today, since: new Date(Date.now() - 5 * 24 * hour).toISOString().slice(0, 10), totalMs: query.get("day") ? 1.25 * hour : full ? 26.5 * hour : 0, plays: full ? 412 : 0, estimated: full ? 9 : 0,
       tracks: 190, artists: 57, albums: 71, activeDays: 21, avgMsPerDay: hour,
       timeline: { unit: "day", points: Array.from({ length: 30 }, (_, i) => ({ date: new Date(Date.UTC(2026, 10, 25 + i)).toISOString().slice(0, 10), plays: i, ms: (i % 7) * 0.4 * hour })) },
-      gaps: period === "month" ? [{ from: "2026-12-20", to: "2026-12-22" }] : [],
       hours: Array.from({ length: 24 }, (_, i) => (i > 7 ? i * hour / 10 : 0)), weekdays: [1, 2, 3, 2, 5, 6, 4].map((x) => x * hour),
       topTracks: [{ ...top, title: "Black", artist: "Pearl Jam", artistId: "a", albumId: null }],
       topArtists: [{ ...top, id: "a", name: "Pearl Jam" }], topAlbums: [{ ...top, id: "x", title: "Ten", artist: "Pearl Jam" }],
@@ -209,24 +325,8 @@ test("статистика: час, графіки, списки й порожн
   await page.getByRole("tab", { name: "30 днів" }).click();
   await expect(page.getByText("412", { exact: true })).toBeVisible();
   await expect(page.getByText(/^1\s590 хв$/)).toHaveCount(0); // загального часу не показуємо: історія неповна
-  await expect(page.getByRole("heading", { name: "За 20 грудня – 22 грудня дані можуть бути неповні" })).toBeVisible();
-  // Історія коротша за період: про це сказано, а давнішу можна додати з файлів
-  const partial = page.getByRole("region", { name: /Це не весь період/ });
-  await expect(partial).toBeVisible();
-  const file = (name: string, rows: unknown) => ({ name, mimeType: "application/json", buffer: Buffer.from(JSON.stringify(rows)) });
-  await page.getByLabel("Файли історії Spotify").setInputFiles([
-    file("StreamingHistory_music_0.json", [
-      { endTime: "2026-01-05 10:22", artistName: "Pearl Jam", trackName: "Black", msPlayed: 340000 },
-      { endTime: "2026-01-05 10:23", artistName: "Pearl Jam", trackName: "Skipped", msPlayed: 4000 }]),
-    file("Streaming_History_Audio_2020.json", [
-      { ts: "2020-02-01T08:00:05Z", ms_played: 60000, master_metadata_track_name: "Alive", master_metadata_album_artist_name: "Pearl Jam", master_metadata_album_album_name: "Ten", ip_addr: "1.2.3.4" },
-      { ts: "2020-02-01T09:00:00Z", ms_played: 900000, master_metadata_track_name: null, master_metadata_album_artist_name: null, episode_name: "Podcast" }]),
-  ]);
-  await expect(page.getByText("Додано 2 прослуховування")).toBeVisible();
-  await expect(partial).toHaveCount(0);
-  expect(sent).toEqual([{ last: true, plays: [
-    { artist: "Pearl Jam", track: "Black", album: null, at: "2026-01-05T10:22:00.000Z", ms: 340000 },
-    { artist: "Pearl Jam", track: "Alive", album: "Ten", at: "2020-02-01T08:00:05.000Z", ms: 60000 }] }]);
+  // Історія коротша за період: про це сказано
+  await expect(page.getByRole("region", { name: /Це не весь період/ })).toBeVisible();
   const days = page.getByRole("region", { name: "Скільки ви слухали щодня" });
   await expect(days.locator(".recharts-bar-rectangle")).toHaveCount(25); // дні без музики стовпчика не мають
   await days.locator(".recharts-bar-rectangle").nth(5).hover();
@@ -368,27 +468,30 @@ test("10 альбомів з піснями, а потім екран «Це в�
   await page.goto(`/album/${heard[11]}`);
   await expect(page.getByTestId("my-score")).toHaveText("–");
   const title = await page.getByRole("heading", { level: 1 }).innerText();
+  const search = page.waitForRequest((r) => r.method() === "POST" && /\/artists\/[^/]+\/albums$/.test(r.url()));
   await page.locator('main a[href^="/artist/"]').first().click();
+  await search;
+  await expect(page.getByText("Концертні записи не додаються")).toBeVisible();
   const quick = page.getByRole("slider", { name: `Ваша оцінка альбому ${title}`, exact: true });
   await quick.press("End");
   await expect(quick).toHaveAttribute("aria-valuenow", "5");
 });
 
-test("аватарка зі Spotify, а якщо фото не відкрилось — літера", async ({ page }) => {
-  let url = "https://i.scdn.co/image/ok";
+test("аватарка, а якщо фото не відкрилось — літера", async ({ page }) => {
+  let url = "https://i.example.com/image/ok";
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><rect width="9" height="9" fill="red"/></svg>';
-  await page.route("https://i.scdn.co/image/ok", (r) => r.fulfill({ contentType: "image/svg+xml", body: svg }));
-  await page.route("https://i.scdn.co/image/gone", (r) => r.fulfill({ status: 404 }));
+  await page.route("https://i.example.com/image/ok", (r) => r.fulfill({ contentType: "image/svg+xml", body: svg }));
+  await page.route("https://i.example.com/image/gone", (r) => r.fulfill({ status: 404 }));
   await page.route("**/api/v1/snapshot", async (route) => {
     const response = await route.fetch();
     const data = await response.json();
     data.users.find((u: { username: string }) => u.username === "sofia").avatarUrl = url;
     await route.fulfill({ response, json: data });
   });
-  const photo = page.locator('main img[src^="https://i.scdn.co/image/"][width="128"]');
+  const photo = page.locator('main img[src^="https://i.example.com/image/"][width="128"]');
   await page.goto("/u/sofia");
   await expect(photo).toBeVisible();
-  url = "https://i.scdn.co/image/gone";
+  url = "https://i.example.com/image/gone";
   await page.reload();
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expect(photo).toHaveCount(0);

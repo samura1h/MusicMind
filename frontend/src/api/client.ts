@@ -30,8 +30,9 @@ export function refreshSession(): Promise<boolean> {
 async function send(path: string, method: string, body?: unknown, retry = true): Promise<Response> {
   const headers: Record<string, string> = {};
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
-  if (body !== undefined) headers["Content-Type"] = "application/json";
-  const response = await fetch(BASE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const file = body instanceof Blob;
+  if (body !== undefined && !file) headers["Content-Type"] = "application/json";
+  const response = await fetch(BASE + path, { method, headers, body: body === undefined ? undefined : file ? body : JSON.stringify(body) });
   if (response.status === 401 && retry && accessToken && (await refreshSession())) {
     return send(path, method, body, false);
   }

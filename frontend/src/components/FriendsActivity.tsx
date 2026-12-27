@@ -4,7 +4,6 @@ import { api } from "@/api/client";
 import { albumsById, useDb, usersById } from "@/api/db";
 import { useApp } from "@/store/app";
 import { Cover } from "./Cover";
-import { Playable } from "./Player";
 import { Avatar, Button, useToast } from "./ui";
 
 interface Play {
@@ -20,7 +19,7 @@ function ago(iso: string) {
   return `${Math.floor(minutes / 1440)} дн тому`;
 }
 
-/** Як «Активність друзів» у Spotify: останній трек друзів, які підключили свій Spotify. */
+/** Останній трек друзів, які підключили Last.fm. */
 export function FriendsActivity() {
   const db = useDb();
   const toggleFollow = useApp((s) => s.toggleFollow);
@@ -37,7 +36,7 @@ export function FriendsActivity() {
     return () => { active = false; clearInterval(timer); };
   }, [db.signedIn, following]);
 
-  const people = db.users.filter((u) => u.spotify && !u.blocked);
+  const people = db.users.filter((u) => u.connected && !u.blocked);
   const hasFriends = people.some((u) => db.following.includes(u.id));
 
   const invite = async () => {
@@ -74,16 +73,16 @@ export function FriendsActivity() {
                     {p.artist}{album && <> · <Link to={`/album/${album.id}`} className="hover:text-accent">{album.title}</Link></>}
                   </p>
                 </div>
-                {album && <Playable album={album} size="sm" className="w-12 shrink-0"><Cover album={album} /></Playable>}
+                {album && <div className="w-12 shrink-0"><Cover album={album} /></div>}
               </li>
             );
           })}
         </ul>
       ) : (
         <p className="text-sm text-ink-2">
-          {hasFriends ? "Друзі ще нічого не слухали у Spotify."
+          {hasFriends ? "Друзі ще нічого не слухали."
             : suggestions.length ? "Додайте друзів, і тут буде видно, що вони слухають."
-            : "Запросіть друзів увійти через Spotify, і тут буде видно, що вони слухають."}
+            : "Тут поки порожньо. Запросіть друга на MusicMind."}
         </p>
       )}
 

@@ -33,7 +33,6 @@ export interface Album {
   artistId: ID;
   year: number;
   primaryType: "album" | "ep" | "single";
-  spotifyId?: string | null;
   coverUrl?: string; // з Cover Art Archive; поки немає — генерується обкладинка-заглушка
   palette: [string, string, string]; // кольори для обкладинки-заглушки і підсвітки сторінки
   pattern: "rings" | "bands" | "grid" | "bloom" | "split";
@@ -64,12 +63,12 @@ export interface User {
   role: "user" | "moderator" | "admin";
   joined: string;
   hue: number; // колір аватара-заглушки
-  avatarUrl?: string | null; // фото з профілю Spotify
+  avatarUrl?: string | null;
   lastfmUsername?: string;
   top?: { albums: ID[]; songs: Song[] }; // вибрані вручну для картки
   favorites: ID[]; // топ-4 альбоми профілю
   blocked?: boolean;
-  spotify?: boolean; // connected Spotify; sent to signed-in users only
+  connected?: boolean; // connected Last.fm; sent to signed-in users only
 }
 
 export interface Rating {
@@ -184,8 +183,11 @@ export interface Snapshot {
   listens: Listen[];
   reports: Report[];
   following: ID[];
-  weekly: { albumId: ID; since: string } | null;
+  /** personal — дібраний за жанрами людини; інакше спільний, його бачать гості. */
+  weekly: { albumId: ID; since: string; personal: boolean } | null;
   /** Мої оцінки окремих пісень. */
   trackRatings: { id: ID; trackId: ID; albumId: ID; score: number }[];
-  integrations: { lastfm: Integration; spotify: Integration };
+  /** Виконавці, яких я вибрав як улюблених. */
+  favouriteArtists: ID[];
+  integrations: { lastfm: Integration };
 }

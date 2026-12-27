@@ -17,8 +17,10 @@ from app.models import (
     AlbumArtist,
     Artist,
     ArtistTag,
+    FavouriteArtist,
     Listen,
     ListItem,
+    PersonalWeekly,
     Rating,
     RatingHistory,
     Review,
@@ -220,6 +222,8 @@ async def merge(db: AsyncSession, edition: Album, main: Album) -> None:
     log["weeks"] = [w.isoformat() for w in await db.scalars(
         update(WeeklyAlbum).where(WeeklyAlbum.album_id == edition.id).values(album_id=main.id)
         .returning(WeeklyAlbum.week), execution_options=quiet)]
+    await db.execute(update(PersonalWeekly).where(PersonalWeekly.album_id == edition.id).values(album_id=main.id),
+                     execution_options=quiet)
 
     has_main = set(await db.scalars(select(ListItem.list_id).where(ListItem.album_id == main.id)))
     log["lists"] = []
@@ -307,6 +311,10 @@ async def merge_artists(db: AsyncSession, old: Artist, new: Artist) -> None:
         AlbumArtist.artist_id == old.id, AlbumArtist.album_id.not_in(theirs)).values(artist_id=new.id)
         .returning(AlbumArtist.album_id), execution_options={"synchronize_session": False}))
     await db.execute(update(Listen).where(Listen.artist_id == old.id).values(artist_id=new.id))
+    fans = select(FavouriteArtist.user_id).where(FavouriteArtist.artist_id == new.id)
+    await db.execute(update(FavouriteArtist).where(
+        FavouriteArtist.artist_id == old.id, FavouriteArtist.user_id.not_in(fans)).values(artist_id=new.id),
+        execution_options={"synchronize_session": False})
     known = set(await db.scalars(select(SimilarArtist.similar_id).where(SimilarArtist.artist_id == new.id)))
     for link in list(await db.scalars(select(SimilarArtist).where(SimilarArtist.artist_id == old.id))):
         if link.similar_id not in known | {new.id}:

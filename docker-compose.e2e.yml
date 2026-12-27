@@ -21,7 +21,6 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://musicmind:musicmind@db:5432/musicmind
       REDIS_URL: redis://redis:6379/0
-      SPOTIFY_ENABLED: "false"
       FRONTEND_URL: http://127.0.0.1:8090
     ports: ["127.0.0.1:8011:8000"]
     depends_on:

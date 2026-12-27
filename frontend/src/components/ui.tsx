@@ -52,8 +52,10 @@ export function Label({ children, htmlFor, hint }: { children: ReactNode; htmlFo
 }
 
 export function Select({ value, onChange, options, label, id }: {
-  value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; label: string; id: string;
+  value: string; onChange: (v: string) => void; options: { value: string; label: string; group?: string }[]; label: string; id: string;
 }) {
+  const groups = [...new Set(options.flatMap((o) => o.group ?? []))];
+  const show = (group?: string) => options.filter((o) => o.group === group).map((o) => <option key={o.value} value={o.value}>{o.label}</option>);
   return (
     <div className="flex flex-col">
       <label htmlFor={id} className="sr-only">{label}</label>
@@ -63,7 +65,8 @@ export function Select({ value, onChange, options, label, id }: {
         onChange={(e) => onChange(e.target.value)}
         className={cn(fieldBase, "h-9 cursor-pointer appearance-none bg-[url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2212%22 height=%2212%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23bdb2a9%22 stroke-width=%222%22><path d=%22m6 9 6 6 6-6%22/></svg>')] bg-[length:14px] bg-[right_10px_center] bg-no-repeat pr-8 text-sm")}
       >
-        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        {show()}
+        {groups.map((g) => <optgroup key={g} label={g}>{show(g)}</optgroup>)}
       </select>
     </div>
   );

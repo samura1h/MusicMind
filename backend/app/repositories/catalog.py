@@ -2,7 +2,13 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.names import plain_name
-from app.models import Album, AlbumArtist, AlbumTag, Artist, ArtistTag, SimilarArtist, Tag, Track
+from app.models import Album, AlbumArtist, AlbumTag, Artist, ArtistTag, FavouriteArtist, SimilarArtist, Tag, Track
+
+
+async def picked_artists(db: AsyncSession, user_id: str) -> list[Artist]:
+    """Favourite artists the person chose, in the order of choosing."""
+    return list(await db.scalars(select(Artist).join(FavouriteArtist, FavouriteArtist.artist_id == Artist.id)
+                                 .where(FavouriteArtist.user_id == user_id).order_by(FavouriteArtist.position)))
 
 
 async def album_by_mbid(db: AsyncSession, mbid: str) -> Album | None:

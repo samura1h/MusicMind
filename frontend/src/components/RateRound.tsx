@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, CheckCircle2, Headphones } from "lucide-react";
 import { albumsById, artistOf, useDb } from "@/api/db";
@@ -21,11 +21,16 @@ export function RateRound() {
   const [songs, setSongs] = useState(false);
   const [preview, setPreview] = useState<number | null>(null);
 
-  const queue = db.listensOf(db.me.id)
-    .filter((l) => db.myScore(l.albumId) === undefined && !skipped.includes(l.albumId) && !round.includes(l.albumId))
-    .sort((a, b) => b.plays - a.plays);
+  // Без історії прослуховувань пропонуємо альбоми з порад цієї людини
+  const { heard, offered } = useMemo(() => {
+    const listens = db.listensOf(db.me.id);
+    return { heard: listens.length > 0, offered: listens.length > 0
+      ? [...listens].sort((a, b) => b.plays - a.plays).map((l) => l.albumId)
+      : db.signedIn ? db.recommendations(db.me.id).slice(0, 30).map((r) => r.album.id) : [] };
+  }, [db]);
+  const queue = offered.filter((id) => db.myScore(id) === undefined && !skipped.includes(id) && !round.includes(id));
   // Оцінений альбом лишається на екрані, доки не натиснуть «Далі»: можна оцінити ще й пісні
-  const shown = current && albumsById.has(current) ? current : round.length < ROUND_SIZE ? queue[0]?.albumId : undefined;
+  const shown = current && albumsById.has(current) ? current : round.length < ROUND_SIZE ? queue[0] : undefined;
   const index = shown ? round.indexOf(shown) : -1; // -1 — ще не пройдений
   const mine = shown ? db.myScore(shown) : undefined;
 
@@ -39,9 +44,16 @@ export function RateRound() {
   const backButton = previous && <Button variant="ghost" onClick={() => go(previous)}><ArrowLeft size={17} aria-hidden="true" /> Назад</Button>;
 
   if (!shown) {
-    if (round.length > 0) return <Finish round={round} more={queue.length} onMore={newRound} onOpen={go} back={backButton} />;
+    if (round.length > 0) return <Finish round={round} more={queue.length} heard={heard} onMore={newRound} onOpen={go} back={backButton} />;
     if (skipped.length > 0) {
-      return <EmptyState icon={<Headphones size={22} />} title="Ви пропустили всі альбоми з історії" action={<Button size="sm" onClick={restoreSkipped}>Показати пропущені</Button>} />;
+      return <EmptyState icon={<Headphones size={22} />} title="Ви пропустили всі альбоми" action={<Button size="sm" onClick={restoreSkipped}>Показати пропущені</Button>} />;
+    }
+    if (!heard && db.signedIn) {
+      return (
+        <EmptyState icon={<Headphones size={22} />} title="Розкажіть, що ви любите" action={<Link to="/me/artists"><Button variant="primary">Вибрати жанри й виконавців</Button></Link>}>
+          Тоді тут з'являться альбоми для оцінки, дібрані саме для вас.
+        </EmptyState>
+      );
     }
     return (
       <EmptyState icon={<Headphones size={22} />} title="Усе з історії оцінено">
@@ -85,7 +97,7 @@ export function RateRound() {
           <p className="text-ink-2">
             <Link to={`/artist/${album.artistId}`} className="hover:text-ink">{artistOf(album).name}</Link> · <span className="num">{year(album.year)}</span>{album.tags[0] && ` · ${album.tags[0].tag}`}
           </p>
-          <p className="num mt-1 text-sm text-ink-2">{count(plays, ["прослуховування", "прослуховування", "прослуховувань"])} в історії</p>
+          <p className="num mt-1 text-sm text-ink-2">{heard ? <>{count(plays, ["прослуховування", "прослуховування", "прослуховувань"])} в історії</> : "Оцініть, якщо слухали, або пропустіть"}</p>
         </div>
       </div>
       <div className="mt-6"><AlbumRating album={album} onRate={rate} onPreview={setPreview} /></div>
@@ -105,8 +117,8 @@ export function RateRound() {
   );
 }
 
-function Finish({ round, more, onMore, onOpen, back }: {
-  round: string[]; more: number; onMore: () => void; onOpen: (albumId: string) => void; back: ReactNode;
+function Finish({ round, more, heard, onMore, onOpen, back }: {
+  round: string[]; more: number; heard: boolean; onMore: () => void; onOpen: (albumId: string) => void; back: ReactNode;
 }) {
   const db = useDb();
   const passed = round.map((id) => ({ album: albumsById.get(id)!, score: db.myValue(id) }));
@@ -142,7 +154,7 @@ function Finish({ round, more, onMore, onOpen, back }: {
       {more > 0 && (
         <div className="mt-6">
           <Button onClick={onMore}>Оцінити ще</Button>
-          <p className="num mt-2 text-sm text-ink-3">В історії ще {count(more, ["альбом", "альбоми", "альбомів"])} без оцінки</p>
+          <p className="num mt-2 text-sm text-ink-3">{heard ? "В історії ще" : "Для вас ще"} {count(more, ["альбом", "альбоми", "альбомів"])} без оцінки</p>
         </div>
       )}
       {back && <div className="mt-3 flex justify-center">{back}</div>}

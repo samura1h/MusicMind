@@ -10,7 +10,7 @@ import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 
 from app.core.config import get_settings
 from app.core.db import Session
@@ -71,7 +71,7 @@ async def seed() -> None:
         for a in data["albums"]:
             album = Album(id=real(a["id"]), title=a["title"], release_year=a["year"],
                           first_release_date=str(a["year"]), lastfm_listeners=a["lastfmListeners"])
-            album.cover_url, album.spotify_id = a.get("coverUrl"), a.get("spotifyId")
+            album.cover_url = a.get("coverUrl")
             await repo.index_album(db, album, [names[a["artistId"]]])
             db.add(album)
             await db.flush()
@@ -128,9 +128,9 @@ async def seed() -> None:
 
 
 async def enrich() -> None:
-    """Attaches real covers, Spotify ids and missing track lists. Curated tags and numbers stay."""
+    """Attaches real covers and missing track lists. Curated tags and numbers stay."""
     async with Session() as db:
-        albums = list(await db.scalars(select(Album).where(or_(Album.mbid.is_(None), Album.spotify_id.is_(None)))))
+        albums = list(await db.scalars(select(Album).where(Album.mbid.is_(None))))
         artists = await repo.artists_of(db, [a.id for a in albums])
         have_tracks = set(await db.scalars(select(Track.album_id).distinct()))
         targets = [(a.id, a.mbid, a.title, artists[a.id][0].name) for a in albums if a.id in artists]
@@ -148,11 +148,10 @@ async def enrich() -> None:
                     mbid = found[0]["id"]
                 album = await db.get(Album, album_id)
                 album.mbid, album.cover_url = mbid, album.cover_url or coverart.front_cover_url(mbid)
-                album.spotify_id = album.spotify_id or await catalog.spotify_album_id(mbid)
                 if album_id not in have_tracks:
                     add_tracks(db, album_id, await musicbrainz.releases_of(mbid))
                 await db.commit()
-                log.info("enriched %s - %s (spotify: %s)", artist, title, bool(album.spotify_id))
+                log.info("enriched %s - %s", artist, title)
             except Exception as exc:
                 log.warning("could not enrich %s: %s", title, exc)
                 await db.rollback()

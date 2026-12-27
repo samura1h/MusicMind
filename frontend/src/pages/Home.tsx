@@ -32,8 +32,9 @@ export default function Home() {
       {glow && <Backdrop key={glow.id} album={glow} page />}
       <h1 className="text-3xl font-semibold md:text-5xl md:leading-[1.05]">{greeting()}, {db.me.displayName}</h1>
       <p className="mt-2 text-ink-2">
-        У вашій історії {count(toRate.length, ["альбом", "альбоми", "альбомів"])} без оцінки.{" "}
-        {toRate.length > 0 && "Почнімо з того, що ви слухали найчастіше."}
+        {db.listensOf(db.me.id).length === 0 ? "Що більше альбомів ви оціните, то точніші будуть поради."
+          : <>У вашій історії {count(toRate.length, ["альбом", "альбоми", "альбомів"])} без оцінки.{" "}
+            {toRate.length > 0 && "Почнімо з того, що ви слухали найчастіше."}</>}
       </p>
 
       <div className="mt-8 grid grid-cols-1 gap-10 lg:grid-cols-[1fr_340px]">
@@ -41,13 +42,14 @@ export default function Home() {
           <RateRound />
           <WeeklyAlbum />
 
-          <Section title="Радить MusicMind" action={<TextLink to="/me/taste">Усі рекомендації</TextLink>} className="mt-12">
+          {(recs.length > 0 || db.favouriteArtists.length > 0) && <Section title="Радить MusicMind" action={<TextLink to="/me/taste">Усі рекомендації</TextLink>} className="mt-12">
+            {!recs.length && db.favouriteArtists.length > 0 && <p role="status" className="text-sm text-ink-2">Добираємо музику за вашими виконавцями. Поради з'являться за хвилину-дві.</p>}
             <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3">
               {recs.map((r) => (
                 <AlbumCard key={r.album.id} album={r.album} rating={db.stats(r.album.id).shown} caption={r.why[0].toUpperCase() + r.why.slice(1)} />
               ))}
             </div>
-          </Section>
+          </Section>}
 
           <Section title="Найвище оцінене" action={<TextLink to="/charts">Чарти</TextLink>}>
             <div className="grid grid-cols-3 gap-x-4 gap-y-6 sm:grid-cols-6">

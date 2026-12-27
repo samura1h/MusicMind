@@ -37,13 +37,13 @@ async def check(db: AsyncSession, today: date | None = None) -> int:
             continue
         try:
             source = await matching.match(db, artist)
-            albums = await deezer.artist_albums(source["id"], cache_ttl=DAY // 2) if source else []
+            albums = await deezer.studio_albums(source["id"], cache_ttl=DAY // 2) if source else []
         except AppError as exc:
             log.warning("releases of %s: %s", artist.name, exc.message)
             continue
         for item in albums:
             released = _day(item.get("release_date"))
-            if item.get("record_type") != "album" or not released or not today - FRESH <= released <= today:
+            if not released or not today - FRESH <= released <= today:
                 continue
             album = await external.add_album(db, artist=artist.name, title=item["title"],
                                              cover_url=item.get("cover_xl"), release_date=item["release_date"])

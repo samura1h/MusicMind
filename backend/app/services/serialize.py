@@ -23,7 +23,6 @@ def album(a: Album, artists: list[Artist], tags: list[dict], track_count: int = 
     h = _hash(a.id)
     return {"id": a.id, "mbid": a.mbid, "title": a.title, "artistId": artists[0].id if artists else None,
             "year": a.release_year or 0, "primaryType": a.primary_type, "coverUrl": a.cover_url,
-            "spotifyId": a.spotify_id,
             "palette": PALETTES[h % len(PALETTES)], "pattern": PATTERNS[h % len(PATTERNS)], "tags": tags,
             "trackCount": track_count,
             "editions": [{"id": e.id, "title": e.title, "year": e.release_year or 0} for e in editions or []],

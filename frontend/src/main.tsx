@@ -34,7 +34,7 @@ const router = createBrowserRouter([
       { path: "/list/:id", element: <ListPage /> },
       { path: "/me/taste", element: page(() => import("@/pages/Taste")) },
       { path: "/me/stats", element: page(() => import("@/pages/Stats")) },
-      { path: "/me/discover", element: page(() => import("@/pages/Discover")) },
+      { path: "/me/artists", element: page(() => import("@/pages/FavouriteArtists")) },
       { path: "/me/year", element: page(() => import("@/pages/Year")) },
       { path: "/me/notifications", element: page(() => import("@/pages/Notifications")) },
       { path: "/compare/:username", element: page(() => import("@/pages/Compare")) },
@@ -45,7 +45,7 @@ const router = createBrowserRouter([
   },
 ]);
 
-// Spotify приймає лише loopback-адресу 127.0.0.1, тож і cookie мають бути на ній
+// Одна адреса для всіх: cookie входу на localhost і 127.0.0.1 різні
 if (location.hostname === "localhost") location.replace(location.href.replace("//localhost", "//127.0.0.1"));
 
 createRoot(document.getElementById("root")!).render(

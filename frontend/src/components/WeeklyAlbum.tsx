@@ -5,9 +5,9 @@ import { count, score as fmt, year } from "@/lib/format";
 import { QuickRate } from "./AlbumRating";
 import { Backdrop } from "./Backdrop";
 import { Cover } from "./Cover";
-import { Avatar, ScoreBadge } from "./ui";
+import { Avatar, ScoreBadge, TextLink } from "./ui";
 
-/** Один альбом на тиждень для всіх: оцінити й побачити оцінки друзів. */
+/** Альбом тижня за жанрами людини: оцінити й побачити оцінки друзів. */
 export function WeeklyAlbum() {
   const db = useDb();
   const album = db.weekly;
@@ -18,7 +18,11 @@ export function WeeklyAlbum() {
     <section aria-labelledby="weekly" className="relative isolate mt-12 rounded-[var(--radius-lg)] border border-line bg-surface p-5 md:p-6">
       <Backdrop album={album} />
       <h2 id="weekly" className="text-xl font-semibold">Альбом тижня</h2>
-      <p className="mt-1 text-sm text-ink-2">Один для всіх: послухайте, оцініть і розкажіть, що почули.</p>
+      <p className="mt-1 text-sm text-ink-2">
+        {db.weeklyIsPersonal ? "Дібрано для вас за вашими жанрами. Новий альбом щопонеділка."
+          : db.signedIn ? <><TextLink to="/me/artists">Виберіть жанри й виконавців</TextLink>, і альбом тижня буде дібрано саме для вас.</>
+          : "Увійдіть і виберіть жанри, щоб мати власний альбом тижня."}
+      </p>
       <div className="mt-5 flex flex-col gap-5 sm:flex-row sm:items-center">
         <Link to={`/album/${album.id}`} tabIndex={-1} aria-hidden="true" className="w-32 shrink-0 md:w-40"><Cover album={album} /></Link>
         <div className="min-w-0 flex-1">

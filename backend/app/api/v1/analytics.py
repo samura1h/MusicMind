@@ -48,8 +48,7 @@ async def compatibility(username: str, me: CurrentUser, db: DB):
 
 @router.get("/recommendations")
 async def recommendations(me: CurrentUser, db: DB):
-    return {"items": await analytics.recommendations(db, me.id),
-            "discover": await analytics.discover_candidates(db, me.id)}
+    return {"items": await analytics.recommendations(db, me.id)}
 
 
 @router.get("/analytics/me/report", tags=["reports"])

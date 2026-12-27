@@ -116,7 +116,7 @@ async def test_merge_moves_everything_and_split_returns_it(client):
         await rate(db, boris["id"], songs[3].id, 0.5, 3, kind="track")
         artist = await db.scalar(select(Artist.id))
         db.add(Listen(user_id=anna["id"], artist_id=artist, album_id=deluxe, track_title="Once", played_at=NOW,
-                      source="spotify"))
+                      source="lastfm"))
         db.add_all(lists := [MusicList(user_id=anna["id"], title=t) for t in ("one", "both")])
         await db.flush()
         db.add_all([ListItem(list_id=lists[0].id, album_id=deluxe, position=0),
@@ -162,12 +162,12 @@ async def test_new_editions_join_on_import(client):
     me = await sign_up(client, "anna")
     async with Session() as db:
         deluxe = await external.add_album(db, artist="Band", title="Meteora (Deluxe)", cover_url="https://c/1")
-        item = {"artist": "Band", "track": "Numb", "played_at": NOW, "source": "spotify"}
+        item = {"artist": "Band", "track": "Numb", "played_at": NOW, "source": "lastfm"}
+        await external.add_album(db, artist="Band", title="Meteora", cover_url=None)
         plays = [item | {"album": "Meteora (Deluxe)"},
-                 item | {"album": "Meteora", "played_at": NOW - timedelta(hours=1),
-                         "meta": {"artist": "Band", "title": "Meteora", "cover_url": None, "spotify_id": "s" * 22}}]
+                 item | {"album": "Meteora", "played_at": NOW - timedelta(hours=1)}]
         for _ in range(2):  # the second import changes nothing
-            await imports.save_listens(db, ImportJob(user_id=me["id"], provider="spotify"), plays)
+            await imports.save_listens(db, ImportJob(user_id=me["id"], provider="lastfm"), plays)
     async with Session() as db:
         albums = {a.title: a for a in await db.scalars(select(Album))}
         main = albums["Meteora"]

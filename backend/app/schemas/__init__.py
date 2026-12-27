@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, EmailStr, Field, StringConstraints, field_validator
+from pydantic import BaseModel, EmailStr, Field, StringConstraints, field_validator, model_validator
 
 
 class Register(BaseModel):
@@ -91,20 +91,24 @@ class Flag(BaseModel):
     value: bool = True
 
 
-Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+class ArtistPick(BaseModel):
+    """An artist of the catalogue or of Deezer; `genre` is where the person met them."""
+    id: str | None = Field(None, max_length=36)
+    deezer: int | None = Field(None, gt=0, lt=10**12)
+    genre: str | None = Field(None, max_length=20)
+
+    @model_validator(mode="after")
+    def one_source(self):
+        if (self.id is None) == (self.deezer is None):
+            raise ValueError("either id or deezer is needed")
+        return self
 
 
-class HistoryPlay(BaseModel):
-    artist: Name
-    track: Name
-    album: str | None = Field(None, max_length=2000)
-    at: AwareDatetime
-    ms: int = Field(ge=30_000, le=86_400_000)  # shorter ones are skips
+MAX_FAVOURITES = 30
 
 
-class HistoryIn(BaseModel):
-    plays: list[HistoryPlay] = Field(max_length=2000)
-    last: bool = False  # the final part: the taste profile is recalculated after it
+class ArtistsIn(BaseModel):
+    artists: list[ArtistPick] = Field(max_length=MAX_FAVOURITES)
 
 
 class TopIn(BaseModel):

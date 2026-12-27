@@ -19,6 +19,8 @@ async def after_rating(user_id: str) -> None:
     """Algorithm A5: refresh aggregates, recompute the profile once per 30 s burst."""
     await queue.enqueue("refresh_stats")
     await queue.enqueue("recompute_profile", user_id, _defer_by=30, _job_id=f"taste:{user_id}")
+    # new ratings also bring new music; two minutes gather the ratings given in a row
+    await queue.enqueue("refresh_recommendations", user_id, _defer_by=120, _job_id=f"advice:{user_id}")
 
 
 @router.put("/ratings")

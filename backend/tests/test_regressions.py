@@ -2,11 +2,10 @@
 
 import asyncio
 
-import respx
 from sqlalchemy import select
 
 from app.core.db import Session
-from app.models import ExternalAccount, Rating, User
+from app.models import Rating
 from app.workers.tasks import WorkerSettings
 from tests.conftest import sign_up
 
@@ -36,24 +35,3 @@ async def test_double_click_does_not_break_rating(client, album):
 async def test_search_takes_wildcards_literally(client, album):
     for kind in ("artist", "track"):
         assert (await client.get(f"{API}/search", params={"q": "%", "type": kind})).json()["results"] == []
-
-
-async def test_spotify_only_account_keeps_its_sign_in(client):
-    me = await sign_up(client, "anna")
-    async with Session() as db:
-        (await db.get(User, me["id"])).email = "anna@spotify.invalid"
-        db.add(ExternalAccount(user_id=me["id"], provider="spotify", external_username="anna"))
-        await db.commit()
-    gone = await client.delete(f"{API}/integrations/spotify", headers=me["headers"])
-    assert gone.status_code == 409 and gone.json()["error"]["code"] == "only_sign_in"
-
-
-@respx.mock
-async def test_refused_sign_in_returns_to_the_login_page(client):
-    respx.post("https://accounts.spotify.com/api/token").respond(
-        json={"access_token": "a", "refresh_token": "r", "expires_in": 3600})
-    respx.get("https://api.spotify.com/v1/me").respond(403)
-    url = (await client.get(f"{API}/auth/spotify/authorize")).json()["url"]
-    state = url.split("state=")[1].split("&")[0]
-    back = await client.get(f"{API}/integrations/spotify/callback?code=abc&state={state}")
-    assert "/login?spotify=error" in back.headers["location"]

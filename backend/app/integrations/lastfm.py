@@ -3,6 +3,7 @@ from app.core.errors import AppError
 from app.integrations.base import DAY, ProviderError, request_json
 
 BASE = "https://ws.audioscrobbler.com/2.0/"
+NO_COVER = "2a96cbd8b46e442fc41c2b86b821562f"
 
 
 def enabled() -> bool:
@@ -18,7 +19,7 @@ async def _call(method: str, cache_ttl: int = 7 * DAY, **params) -> dict:
         is_rate_error=lambda d: d.get("error") == 29,
     )
     if "error" in data:
-        raise ProviderError("lastfm", data.get("message", "помилка"))
+        raise ProviderError("lastfm", data.get("message", "помилка"), 404 if data["error"] == 6 else 0)
     return data
 
 
@@ -45,6 +46,12 @@ async def similar_artists(artist: str) -> list[dict]:
     return data.get("similarartists", {}).get("artist", [])
 
 
+def cover(album: dict) -> str | None:
+    """The largest picture; Last.fm sends the same grey star for every album without one."""
+    urls = [i.get("#text") or "" for i in album.get("image", [])]
+    return next((u for u in reversed(urls) if u.startswith("https://") and NO_COVER not in u), None)
+
+
 async def tag_top_albums(tag: str) -> list[dict]:
     data = await _call("tag.getTopAlbums", tag=tag, limit=20)
     return data.get("albums", {}).get("album", [])
@@ -56,8 +63,14 @@ async def user_info(username: str) -> dict:
 
 async def recent_tracks(username: str, page: int, since: int) -> tuple[list[dict], int]:
     """Returns (scrobbles, total pages). History is never cached."""
-    data = (await _call("user.getRecentTracks", cache_ttl=0, user=username, page=page,
-                        limit=200, **{"from": since})).get("recenttracks", {})
+    try:
+        data = (await _call("user.getRecentTracks", cache_ttl=0, user=username, page=page,
+                            limit=200, **{"from": since})).get("recenttracks", {})
+    except ProviderError as exc:
+        if exc.upstream == 403:
+            raise AppError(409, "lastfm_private", "Історію на Last.fm приховано: вимкніть «Hide recent listening "
+                                                  "information» у налаштуваннях приватності Last.fm") from exc
+        raise
     tracks = data.get("track", [])
     if isinstance(tracks, dict):
         tracks = [tracks]

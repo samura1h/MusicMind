@@ -1,11 +1,9 @@
-import base64
 import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
 
 import bcrypt
 import jwt
-from cryptography.fernet import Fernet
 
 from app.core.config import get_settings
 
@@ -39,16 +37,3 @@ def new_refresh_token() -> str:
 
 def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
-
-
-def _fernet() -> Fernet:
-    digest = hashlib.sha256(("fernet:" + get_settings().secret_key).encode()).digest()
-    return Fernet(base64.urlsafe_b64encode(digest))
-
-
-def encrypt(value: str) -> str:
-    return _fernet().encrypt(value.encode()).decode()
-
-
-def decrypt(value: str) -> str:
-    return _fernet().decrypt(value.encode()).decode()

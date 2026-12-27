@@ -1,14 +1,16 @@
-from fastapi import APIRouter, Response
-from sqlalchemy import select
+from fastapi import APIRouter, Request, Response
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 
 from app.core.deps import DB, CurrentUser, OptionalUser, Writer
 from app.core.errors import AppError, not_found
 from app.integrations import apple
-from app.models import Album, Artist, ExternalAccount, Follow, Listen, Rating, Review, User
+from app.models import Album, Artist, Avatar, ExternalAccount, FavouriteArtist, Follow, Listen, Rating, Review, User
 from app.repositories import catalog as catalog_repo
 from app.repositories import ratings as ratings_repo
-from app.schemas import ProfilePatch, TopIn
-from app.services import notify, serialize, snapshot
+from app.schemas import MAX_FAVOURITES, ArtistsIn, ProfilePatch, TopIn
+from app.services import avatars, genres, notify, serialize, snapshot, weekly
+from app.workers import queue
 
 router = APIRouter(tags=["users"])
 
@@ -37,6 +39,32 @@ async def patch_me(data: ProfilePatch, user: Writer, db: DB):
     return serialize.user(user)
 
 
+@router.put("/users/me/avatar")
+async def put_avatar(request: Request, user: Writer, db: DB):
+    """The body is the picture itself."""
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > avatars.MAX_BYTES:
+            raise AppError(413, "too_large", "Фото завелике, найбільше 1 МБ")
+    await avatars.save(db, user, bytes(data))
+    return serialize.user(user)
+
+
+@router.delete("/users/me/avatar", status_code=204)
+async def delete_avatar(user: CurrentUser, db: DB):
+    await avatars.remove(db, user)
+
+
+@router.get("/users/{user_id}/avatar")
+async def get_avatar(user_id: str, db: DB):
+    saved = await db.get(Avatar, user_id)
+    if saved is None:
+        raise not_found("Фото немає")
+    return Response(saved.image, media_type="image/webp", headers={
+        "Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff"})
+
+
 @router.put("/users/me/top")
 async def put_top(data: TopIn, user: Writer, db: DB):
     """The five albums and songs of the profile card, in the order the user likes them."""
@@ -53,6 +81,58 @@ async def put_top(data: TopIn, user: Writer, db: DB):
     user.top = {"albums": list(dict.fromkeys(known[a] for a in data.albums)), "songs": [songs[i] for i in data.songs]}
     await db.commit()
     return user.top
+
+
+@router.put("/users/me/artists")
+async def put_artists(data: ArtistsIn, user: Writer, db: DB):
+    """Favourite artists: the start of recommendations for people without ratings and listening history."""
+    if any(x.genre and x.genre not in genres.GENRES for x in data.artists):
+        raise not_found("Такого жанру немає")
+    own = {x.id for x in data.artists if x.id}
+    if set(await db.scalars(select(Artist.id).where(Artist.id.in_(own)))) != own:
+        raise not_found("Виконавця не знайдено")
+    ids = list(dict.fromkeys([x.id or await genres.to_catalogue(db, x.deezer, x.genre) for x in data.artists]))
+    before = [a.id for a in await catalog_repo.picked_artists(db, user.id)]
+    if ids != before:
+        await db.execute(delete(FavouriteArtist).where(FavouriteArtist.user_id == user.id))
+        db.add_all(FavouriteArtist(user_id=user.id, artist_id=i, position=n) for n, i in enumerate(ids))
+        await weekly.forget(db, user.id)
+        await db.commit()
+        if ids:
+            await queue.enqueue("refresh_recommendations", user.id)
+    return {"artists": ids}
+
+
+async def _advise_later(user_id: str) -> None:
+    # several hearts in a row are answered by one refresh; this week's album stays
+    await queue.enqueue("refresh_recommendations", user_id, _defer_by=60, _job_id=f"advice:{user_id}")
+
+
+@router.put("/users/me/artists/{artist_id}", status_code=204)
+async def add_artist(artist_id: str, user: Writer, db: DB):
+    """The heart on an artist: one more favourite at the end of the list."""
+    if await db.get(Artist, artist_id) is None:
+        raise not_found("Виконавця не знайдено")
+    await db.scalar(select(User.id).where(User.id == user.id).with_for_update())  # quick clicks wait for each other
+    mine = {a.id for a in await catalog_repo.picked_artists(db, user.id)}
+    if artist_id in mine:
+        return
+    if len(mine) >= MAX_FAVOURITES:
+        raise AppError(409, "too_many", f"Улюблених може бути до {MAX_FAVOURITES}. Приберіть когось і спробуйте ще раз")
+    last = await db.scalar(select(func.max(FavouriteArtist.position)).where(FavouriteArtist.user_id == user.id))
+    await db.execute(insert(FavouriteArtist).values(
+        user_id=user.id, artist_id=artist_id, position=0 if last is None else last + 1).on_conflict_do_nothing())
+    await db.commit()
+    await _advise_later(user.id)
+
+
+@router.delete("/users/me/artists/{artist_id}", status_code=204)
+async def remove_artist(artist_id: str, user: Writer, db: DB):
+    removed = await db.execute(delete(FavouriteArtist).where(
+        FavouriteArtist.user_id == user.id, FavouriteArtist.artist_id == artist_id))
+    await db.commit()
+    if removed.rowcount:
+        await _advise_later(user.id)
 
 
 @router.get("/users/{username}")
@@ -79,12 +159,11 @@ async def unfollow(username: str, me: Writer, db: DB):
 
 @router.get("/activity/friends")
 async def friends_activity(me: CurrentUser, db: DB):
-    """The latest Spotify play of every followed user with a connected Spotify, newest first."""
+    """The latest play of every followed user with a connected Last.fm, newest first."""
     latest = (select(Listen).join(Follow, Follow.followee_id == Listen.user_id)
               .join(ExternalAccount, (ExternalAccount.user_id == Listen.user_id)
-                    & (ExternalAccount.provider == "spotify"))
-              # "spotify_top" rows are favourites without a real play time
-              .where(Follow.follower_id == me.id, Listen.source == "spotify")
+                    & (ExternalAccount.provider == Listen.source))
+              .where(Follow.follower_id == me.id)
               .distinct(Listen.user_id).order_by(Listen.user_id, Listen.played_at.desc())).subquery()
     rows = await db.execute(
         select(latest.c.user_id, latest.c.track_title, latest.c.played_at, latest.c.album_id, Artist.name,

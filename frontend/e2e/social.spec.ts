@@ -11,11 +11,15 @@ async function signIn(page: Page, name: string, password = demo) {
   await expect(page.getByRole("link", { name: /^Сповіщення/ })).toBeVisible();
 }
 
+// Дискографії сайт добирає з Deezer: у тестах цей запит підмінено
+test.beforeEach(({ page }) => page.route("**/api/v1/artists/*/albums", (r) => r.fulfill({ json: { added: 0 } })));
+
 async function register(page: Page, name: string) {
   await page.goto("/register");
   await page.getByLabel("Email").fill(`${name}@example.com`);
   await page.getByLabel("Пароль").fill("password123");
   await page.getByRole("button", { name: "Зареєструватися", exact: true }).click();
+  await page.getByRole("button", { name: "Пропустити" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toContainText(name);
 }
 
@@ -158,7 +162,7 @@ test("телефон 390 px: жодна сторінка не ширша за е
     return { album: data.albums[0].id, artist: data.artists[0].id, list: data.lists[0].id };
   });
   for (const path of ["/", "/search", "/search?q=a", "/charts", `/album/${album}`, `/artist/${artist}`, "/u/marta", "/u/sofia", "/compare/sofia",
-    `/list/${list}`, "/me/taste", "/me/stats", "/me/year", "/me/notifications", "/me/discover", "/settings", "/admin"]) {
+    `/list/${list}`, "/me/taste", "/me/stats", "/me/year", "/me/notifications", "/me/artists", "/settings", "/admin"]) {
     await page.goto(path);
     await expect(page.locator("main h1, main p").first()).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: path }).toBeLessThanOrEqual(390);

@@ -65,8 +65,8 @@ export function AlbumTools({ album }: { album: Album }) {
       <h2 id="tools" className="font-semibold">Модерація</h2>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>Об'єднати з…</Button>
-        <Button size="sm" disabled={busy || db.weekly?.id === album.id} onClick={() => void act(() => api("/admin/weekly", "PUT", { album_id: album.id }), "Тепер це альбом тижня")}>
-          {db.weekly?.id === album.id ? "Це альбом тижня" : "Зробити альбомом тижня"}
+        <Button size="sm" disabled={busy} onClick={() => void act(() => api("/admin/weekly", "PUT", { album_id: album.id }), "Тепер це альбом тижня для гостей")}>
+          Зробити альбомом тижня для гостей
         </Button>
       </div>
       {open && (

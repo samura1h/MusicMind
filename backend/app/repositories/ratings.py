@@ -65,6 +65,16 @@ async def album_plays(db: AsyncSession, user_id: str) -> dict[str, int]:
     return dict(rows.all())
 
 
+async def plays_of_everybody(db: AsyncSession) -> dict[str, dict[str, int]]:
+    async def load() -> dict[str, dict[str, int]]:
+        result: dict[str, dict[str, int]] = {}
+        for user, album, plays in await db.execute(select(Listen.user_id, Listen.album_id, func.count()).where(
+                Listen.album_id.is_not(None)).group_by(Listen.user_id, Listen.album_id)):
+            result.setdefault(user, {})[album] = plays
+        return result
+    return await unchanged(db, ("plays",), load)
+
+
 async def stats(db: AsyncSession, album_id: str) -> dict:
     """Live values for one album page (the materialized view serves charts)."""
     rows = await db.execute(select(Rating.score, func.count())

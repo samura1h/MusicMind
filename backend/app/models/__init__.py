@@ -11,6 +11,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Index,
+    LargeBinary,
     Numeric,
     String,
     Text,
@@ -63,6 +64,13 @@ class User(Base):
     created_at: Mapped[datetime] = created()
 
 
+class Avatar(Base):
+    """Kept in the database, so that the daily backup covers it."""
+    __tablename__ = "avatars"
+    user_id: Mapped[str] = fk("users.id", primary_key=True)
+    image: Mapped[bytes] = mapped_column(LargeBinary)
+
+
 class RefreshToken(Base):
     __tablename__ = "refresh_tokens"
     id: Mapped[str] = pk()
@@ -74,16 +82,11 @@ class RefreshToken(Base):
 
 class ExternalAccount(Base):
     __tablename__ = "external_accounts"
-    __table_args__ = (UniqueConstraint("user_id", "provider"),
-                      UniqueConstraint("provider", "external_id", name="uq_external_identity"))
+    __table_args__ = (UniqueConstraint("user_id", "provider"),)
     id: Mapped[str] = pk()
     user_id: Mapped[str] = fk("users.id")
     provider: Mapped[str] = mapped_column(String(16))
     external_username: Mapped[str] = mapped_column(String(128))
-    external_id: Mapped[str | None] = mapped_column(String(128))
-    access_token_enc: Mapped[str | None] = mapped_column(Text)
-    refresh_token_enc: Mapped[str | None] = mapped_column(Text)
-    expires_at: Mapped[datetime | None]
     last_sync_at: Mapped[datetime | None]
 
 
@@ -109,6 +112,15 @@ class Artist(Base):
     lastfm_playcount: Mapped[int] = mapped_column(Numeric(14, 0, asdecimal=False), default=0)
     image_url: Mapped[str | None]
     fetched_at: Mapped[datetime | None]
+    albums_loaded_at: Mapped[datetime | None]  # when the whole discography was last looked up
+
+
+class FavouriteArtist(Base):
+    """Picked by the person; affects the recommendations only."""
+    __tablename__ = "favourite_artists"
+    user_id: Mapped[str] = fk("users.id", primary_key=True)
+    artist_id: Mapped[str] = fk("artists.id", primary_key=True)
+    position: Mapped[int]
 
 
 class Album(Base):
@@ -122,7 +134,6 @@ class Album(Base):
     first_release_date: Mapped[str | None] = mapped_column(String(10))
     release_year: Mapped[int | None]
     cover_url: Mapped[str | None]
-    spotify_id: Mapped[str | None] = mapped_column(String(22))
     lastfm_listeners: Mapped[int] = mapped_column(default=0)
     search_vector: Mapped[str | None] = mapped_column(TSVECTOR)
     fetched_at: Mapped[datetime | None]
@@ -264,6 +275,14 @@ class WeeklyAlbum(Base):
     album_id: Mapped[str] = fk("albums.id")
 
 
+class PersonalWeekly(Base):
+    """Album of the week of one person, chosen by their genres."""
+    __tablename__ = "personal_weekly_albums"
+    user_id: Mapped[str] = fk("users.id", primary_key=True)
+    week: Mapped[date] = mapped_column(primary_key=True)
+    album_id: Mapped[str] = fk("albums.id", index=True)
+
+
 class MusicList(Base):
     __tablename__ = "lists"
     id: Mapped[str] = pk()
@@ -308,15 +327,6 @@ class Listen(Base):
     played_at: Mapped[datetime]
     source: Mapped[str] = mapped_column(String(16))
     duration_ms: Mapped[int | None]  # length of the track; Last.fm does not send it
-
-
-class ListenGap(Base):
-    """Plays Spotify could not return: it only keeps the last 50."""
-    __tablename__ = "listen_gaps"
-    id: Mapped[str] = pk()
-    user_id: Mapped[str] = fk("users.id", index=True)
-    started_at: Mapped[datetime]
-    ended_at: Mapped[datetime]
 
 
 class TasteProfile(Base):

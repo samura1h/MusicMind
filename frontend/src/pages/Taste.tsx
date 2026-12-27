@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Download, FileText, Headphones, Sparkles } from "lucide-react";
+import { Download, FileText, Sparkles } from "lucide-react";
 import { albumsById, artistOf, useDb } from "@/api/db";
 import { download } from "@/api/client";
 import { PageHeader } from "@/components/AppShell";
@@ -9,6 +9,7 @@ import { ArtistPhoto } from "@/components/ArtistPhoto";
 import { useMyCovers } from "@/components/CoverFan";
 import { Waveform } from "@/components/Waveform";
 import { Recommendations } from "@/components/Recommendations";
+import { TasteFacts } from "@/components/TasteFacts";
 import { Avatar, Button, EmptyState, Select, useToast } from "@/components/ui";
 import { count, decimal, num, percent } from "@/lib/format";
 
@@ -42,9 +43,9 @@ export default function TastePage() {
     return (
       <div>
         <PageHeader title="Мій смак" />
-        <EmptyState icon={<Sparkles size={22} />} title="Профіль смаку ще порожній" action={<Link to="/settings"><Button variant="primary">Підключити Spotify чи Last.fm</Button></Link>}>
-          Оцініть кілька альбомів або імпортуйте історію прослуховувань — і тут з'явиться ваш жанровий профіль.
-        </EmptyState>
+        {db.signedIn ? <Recommendations /> : (
+          <EmptyState icon={<Sparkles size={22} />} title="Увійдіть, щоб побачити свій смак" action={<Link to="/login"><Button variant="primary">Увійти</Button></Link>} />
+        )}
       </div>
     );
   }
@@ -60,7 +61,6 @@ export default function TastePage() {
         covers={covers}
         actions={
           <div className="flex flex-wrap gap-2">
-            <Link to="/me/stats"><Button size="sm"><Headphones size={16} aria-hidden="true" /> Статистика</Button></Link>
             <Button size="sm" onClick={() => {
               exportCsv([["Альбом", "Артист", "Рік", "Оцінка"], ...myRatings.map((r) => {
                 const a = albumsById.get(r.albumId)!;
@@ -78,6 +78,8 @@ export default function TastePage() {
         Профіль рахується з {count(t.ratingsCount, ["оцінки", "оцінок", "оцінок"])}
         {t.totalPlays > 0 && <> і {num(t.totalPlays)} прослуховувань</>}.
       </PageHeader>
+
+      <TasteFacts />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.3fr_1fr]">
         <section aria-labelledby="radar" className="rounded-[var(--radius-lg)] border border-line bg-surface p-5">

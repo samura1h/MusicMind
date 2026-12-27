@@ -55,7 +55,7 @@ export function TrackRatings({ album, rating, onUseAverage }: { album: Album; ra
     }
     return (
       <EmptyState icon={<ListMusic size={20} />} title="Списку пісень ще немає">
-        {db.signedIn ? "Ні Spotify, ні Deezer не віддали пісень цього альбому. Його можна оцінити загалом." : "Увійдіть, і ми завантажимо пісні альбому."}
+        {db.signedIn ? "Цього альбому немає ні в Deezer, ні в Apple Music. Його можна оцінити загалом." : "Увійдіть, і ми завантажимо пісні альбому."}
       </EmptyState>
     );
   }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { CalendarHeart, GitCompareArrows, Headphones, ListMusic } from "lucide-react";
+import { GitCompareArrows, ListMusic } from "lucide-react";
 import { api } from "@/api/client";
 import { albumsById, useDb } from "@/api/db";
 import type { Review } from "@/api/types";
@@ -45,10 +45,6 @@ export default function ProfilePage() {
               .map((text) => <span key={text} className="inline-flex h-8 items-center rounded-full bg-ink/10 px-3">{text}</span>)}
           </p>
         </div>
-        {isMe && <div className="flex flex-wrap gap-2">
-          <Link to="/me/stats"><Button><Headphones size={17} aria-hidden="true" /> Моя статистика</Button></Link>
-          <Link to="/me/year"><Button><CalendarHeart size={17} aria-hidden="true" /> Підсумки року</Button></Link>
-        </div>}
         {!isMe && (
           <div className="flex flex-wrap gap-2">
             <Button variant={isFollowing ? "secondary" : "primary"} onClick={() => toggleFollow(user.username)} aria-pressed={isFollowing}>

@@ -6,9 +6,9 @@ import { useApp } from "@/store/app";
 import { Backdrop } from "@/components/Backdrop";
 import { Cover } from "@/components/Cover";
 import { Button, EmptyState, ScoreBadge, Select, useToast } from "@/components/ui";
-import { Playable } from "@/components/Player";
 import { artistOf } from "@/api/db";
-import { percent, year } from "@/lib/format";
+import { genreOptions, hasTag } from "@/lib/genreFamily";
+import { count, percent, year } from "@/lib/format";
 
 const PAGE = 12;
 
@@ -17,12 +17,13 @@ export function Recommendations() {
   const db = useDb();
   const { toggleWant, dismiss, restoreDismissed } = useApp();
   const want = useApp((s) => s.wantToListen);
+  const hidden = useApp((s) => s.notInterested.length);
   const toast = useToast();
   const [genre, setGenre] = useState("");
   const [decade, setDecade] = useState("");
   const [newOnly, setNewOnly] = useState(false);
   const filtered = Boolean(genre || decade || newOnly);
-  const recs = db.recommendations(db.me.id, (a) => (!genre || a.tags.some((t) => t.tag === genre && t.weight >= 50))
+  const recs = db.recommendations(db.me.id, (a) => (!genre || hasTag(a, genre))
     && (!decade || Math.floor(a.year / 10) * 10 === Number(decade)), newOnly);
   const all = filtered ? db.recommendations(db.me.id) : recs;
   const decades = [...new Set(db.albums.filter((a) => a.year).map((a) => Math.floor(a.year / 10) * 10))].sort();
@@ -32,10 +33,10 @@ export function Recommendations() {
   return (
     <section aria-labelledby="recs" className="mt-12">
       <h2 id="recs" className="text-xl font-semibold">Радить MusicMind</h2>
-      <p className="mb-5 mt-1 max-w-[62ch] text-sm text-ink-2">Альбоми, яких ви ще не слухали й не оцінювали: за вашими жанрами та артистами, схожими на тих, кого ви слухаєте.</p>
+      <p className="mb-5 mt-1 max-w-[62ch] text-sm text-ink-2">Найпопулярніше у ваших жанрах з того, чого ви ще не слухали й не оцінювали. Також враховуємо артистів, схожих на ваших улюблених, та оцінки людей із близьким смаком.</p>
       {all.length > 0 && (
         <div className="mb-5 flex flex-wrap items-center gap-2">
-          <Select id="rec-genre" label="Жанр порад" value={genre} onChange={setGenre} options={[{ value: "", label: "Усі жанри" }, ...allTags(db.albums).map((t) => ({ value: t, label: t }))]} />
+          <Select id="rec-genre" label="Жанр порад" value={genre} onChange={setGenre} options={[{ value: "", label: "Усі жанри" }, ...genreOptions(allTags(db.albums))]} />
           <Select id="rec-decade" label="Десятиліття порад" value={decade} onChange={setDecade} options={[{ value: "", label: "Усі роки" }, ...decades.map((d) => ({ value: String(d), label: `${d}-ті` }))]} />
           <label className="inline-flex h-9 cursor-pointer items-center gap-2 px-1 text-sm text-ink-2 hover:text-ink">
             <input type="checkbox" checked={newOnly} onChange={(e) => setNewOnly(e.target.checked)} className="h-4 w-4 accent-accent" /> Лише нові для мене артисти
@@ -47,8 +48,11 @@ export function Recommendations() {
           Виберіть інший жанр чи десятиліття або додайте нові альбоми через пошук.
         </EmptyState>
       ) : recs.length === 0 ? (
-        <EmptyState icon={<Compass size={22} />} title="Поки нема що порадити" action={<Button size="sm" onClick={restoreDismissed}>Повернути приховані</Button>}>
-          Оцініть кілька альбомів або підключіть Spotify: поради з'являться за кілька хвилин після імпорту. Додайте нові альбоми через пошук.
+        <EmptyState icon={<Compass size={22} />} title="Поки нема що порадити" action={<div className="flex flex-wrap justify-center gap-2">
+            <Link to="/me/artists"><Button size="sm" variant="primary">Вибрати жанри й виконавців</Button></Link>
+            {hidden > 0 && <Button size="sm" onClick={restoreDismissed}>Повернути приховані</Button>}
+          </div>}>
+          Оцініть кілька альбомів або виберіть улюблених виконавців, і за кілька хвилин поради з'являться.
         </EmptyState>
       ) : (
         <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -57,7 +61,7 @@ export function Recommendations() {
             return (
               <li key={r.album.id} className="relative isolate flex gap-4 rounded-[var(--radius-lg)] border border-line bg-surface p-4">
                 <Backdrop album={r.album} />
-                <Playable album={r.album} className="w-28 shrink-0 self-start sm:w-32"><Link to={`/album/${r.album.id}`} className="block"><Cover album={r.album} /></Link></Playable>
+                <Link to={`/album/${r.album.id}`} className="block w-28 shrink-0 self-start sm:w-32"><Cover album={r.album} /></Link>
                 <div className="flex min-w-0 flex-1 flex-col">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -67,7 +71,7 @@ export function Recommendations() {
                     {db.stats(r.album.id).count > 0 && <ScoreBadge value={db.stats(r.album.id).shown} size="sm" />}
                   </div>
                   <p className="mt-2 text-sm text-ink-2">{r.why[0].toUpperCase() + r.why.slice(1)}</p>
-                  <p className="num mt-1 text-xs text-ink-3">Збіг з профілем {percent(r.genre)}</p>
+                  <p className="num mt-1 text-xs text-ink-3">Збіг з вашими жанрами {percent(r.genre)}{r.album.lastfmListeners > 0 && ` · ${count(r.album.lastfmListeners, ["слухач", "слухачі", "слухачів"])} на Last.fm`}</p>
                   <div className="mt-auto flex flex-wrap gap-1 pt-3">
                     <Button size="sm" aria-pressed={saved} onClick={() => { toggleWant(r.album.id); toast(saved ? "Прибрано зі списку" : "Додано до «Хочу послухати»"); }}>
                       {saved ? <BookmarkCheck size={15} /> : <Bookmark size={15} />} Хочу послухати

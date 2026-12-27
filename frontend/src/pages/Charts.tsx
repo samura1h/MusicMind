@@ -8,6 +8,7 @@ import { Segmented } from "@/components/ui";
 import { EmptyState, ScoreBadge, Select } from "@/components/ui";
 import { Waveform } from "@/components/Waveform";
 import { count, decimal } from "@/lib/format";
+import { genreOptions } from "@/lib/genreFamily";
 import { BarChart3 } from "lucide-react";
 import { CountryChart } from "@/components/CountryChart";
 
@@ -27,7 +28,7 @@ function MusicMindChart() {
   return (
     <div>
       <div className="mb-4 flex flex-wrap gap-2">
-            <Select id="genre" label="Жанр" value={genre} onChange={(v) => update("genre", v)} options={[{ value: "", label: "Усі жанри" }, ...allTags(db.albums).map((t) => ({ value: t, label: t }))]} />
+            <Select id="genre" label="Жанр" value={genre} onChange={(v) => update("genre", v)} options={[{ value: "", label: "Усі жанри" }, ...genreOptions(allTags(db.albums))]} />
             <Select id="decade" label="Десятиліття" value={decade} onChange={(v) => update("decade", v)} options={[{ value: "", label: "Усі роки" }, ...decades.map((d) => ({ value: String(d), label: `${d}-ті` }))]} />
       </div>
       <p className="mb-4 max-w-[62ch] text-sm text-ink-2">Порядок — за зваженим рейтингом: альбом із кількома оцінками не обійде класику з сотнями.</p>

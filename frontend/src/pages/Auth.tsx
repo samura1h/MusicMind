@@ -1,25 +1,15 @@
 import { useState, type FormEvent } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Logo } from "@/components/AppShell";
 import { Cover } from "@/components/Cover";
 import { Button, Input, Label } from "@/components/ui";
 import { useApp } from "@/store/app";
-import { api } from "@/api/client";
 
 export default function AuthPage({ mode }: { mode: "login" | "register" }) {
   const authenticate = useApp((s) => s.authenticate);
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
-  const [params] = useSearchParams();
-  const [error, setError] = useState(params.get("reason") ?? "");
-  const spotify = useApp((s) => s.data?.integrations.spotify.enabled);
-  const withSpotify = async () => {
-    try {
-      window.location.assign((await api<{ url: string }>("/auth/spotify/authorize")).url);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  };
+  const [error, setError] = useState("");
   const albums = useApp((s) => s.data?.albums);
   const covers = (albums ?? []).filter((a) => a.coverUrl).slice(0, 35);
   const isLogin = mode === "login";
@@ -36,7 +26,7 @@ export default function AuthPage({ mode }: { mode: "login" | "register" }) {
     const name = String(f.get("name") ?? "").trim();
     try {
       await authenticate(mode, isLogin ? { email, password: pass } : { email, password: pass, display_name: name || null });
-      navigate("/");
+      navigate(isLogin ? "/" : "/me/artists?new");
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);
@@ -50,10 +40,7 @@ export default function AuthPage({ mode }: { mode: "login" | "register" }) {
         <Logo />
         <h1 className="mt-10 text-4xl font-semibold">{isLogin ? "З поверненням" : "Створіть акаунт"}</h1>
         <p className="mt-2 text-ink-2">{isLogin ? "Ваші оцінки й профіль смаку чекають." : "Оцінюйте альбоми й дізнайтеся, з чого складається ваш смак."}</p>
-        <Button className="mt-8 h-11 w-full" onClick={withSpotify} disabled={!spotify}>{isLogin ? "Увійти через Spotify" : "Зареєструватися через Spotify"}</Button>
-        {!spotify && <p className="mt-2 text-sm text-ink-3">Запрацює, коли власник сайту додасть ключ Spotify.</p>}
-        <p className="mt-6 text-center text-sm text-ink-3">або з email</p>
-        <form onSubmit={submit} className="mt-4 grid gap-4" noValidate>
+        <form onSubmit={submit} className="mt-8 grid gap-4" noValidate>
           {!isLogin && <div><Label htmlFor="name">Ім'я</Label><Input id="name" name="name" autoComplete="name" /></div>}
           <div><Label htmlFor="email">Email</Label><Input id="email" name="email" type="email" autoComplete="email" /></div>
           <div><Label htmlFor="password" hint={isLogin ? undefined : "мінімум 8 символів"}>Пароль</Label><Input id="password" name="password" type="password" autoComplete={isLogin ? "current-password" : "new-password"} /></div>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { BarChart3, Bell, Compass, Headphones, Home, LogIn, Search, Settings, Shield, Sparkles, UserRound } from "lucide-react";
+import { BarChart3, Bell, Home, LogIn, Search, Settings, Shield, Sparkles, UserRound } from "lucide-react";
 import { useDb } from "@/api/db";
 import type { Album } from "@/api/types";
 import { useApp } from "@/store/app";
@@ -9,7 +9,6 @@ import { count } from "@/lib/format";
 import { Avatar, useToast } from "./ui";
 import { Backdrop, WarmLight } from "./Backdrop";
 import { CoverFan, useMyCovers } from "./CoverFan";
-import { Player } from "./Player";
 
 export function Logo({ className }: { className?: string }) {
   return (
@@ -41,9 +40,7 @@ const nav = [
   { to: "/", label: "Головна", icon: Home, end: true },
   { to: "/search", label: "Пошук", icon: Search },
   { to: "/charts", label: "Чарти", icon: BarChart3 },
-  { to: "/me/discover", label: "Для вас", icon: Compass },
   { to: "/me/taste", label: "Мій смак", icon: Sparkles },
-  { to: "/me/stats", label: "Статистика", icon: Headphones },
 ];
 
 function RailLink({ to, label, icon: Icon, end }: { to: string; label: string; icon: typeof Home; end?: boolean }) {
@@ -202,7 +199,6 @@ export function AppShell() {
       </div>
 
       <WarmLight />
-      <Player />
 
       {/* Нижня навігація (телефон) */}
       <nav aria-label="Основна навігація" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-rail/95 backdrop-blur-md md:hidden">
@@ -246,7 +242,7 @@ export function PageHeader({ title, children, actions, glow, covers }: { title: 
       {light && <Backdrop key={light.id} album={light} page />}
       <div className={cn("mb-8 flex justify-between gap-x-8 gap-y-4", covers ? "items-center" : "flex-wrap items-end")}>
         {text}
-        {covers ? <CoverFan albums={covers} /> : actions}
+        {covers ? <CoverFan albums={covers} max={5} /> : actions}
       </div>
     </>
   );

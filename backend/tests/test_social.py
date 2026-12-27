@@ -1,15 +1,14 @@
-"""Replies, notifications, album of the week, rating history, year summary, streak and gaps."""
+"""Replies, notifications, album of the week, rating history, year summary and streak."""
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import respx
 from sqlalchemy import select, update
 
 from app.core.db import Session
-from app.models import Album, ExternalAccount, ListenGap, Rating, Role
+from app.models import Album, AlbumArtist, AlbumTag, Artist, ArtistTag, Rating, Role, Tag
 from app.repositories import ratings as ratings_repo
-from app.schemas import HistoryPlay
-from app.services import history, imports, listening, releases, weekly
+from app.services import listening, releases, weekly
 from tests.conftest import sign_up
 from tests.test_listening import add
 
@@ -90,19 +89,70 @@ async def test_album_of_the_week(client, album):
     me, mod = await sign_up(client, "anna"), await sign_up(client, "marta", Role.moderator)
     async with Session() as db:
         await ratings_repo.refresh_album_stats(db)
-        assert (await weekly.current(db, NOW)) == {"albumId": album, "since": "2026-12-21"}
-        assert (await weekly.current(db, NOW + timedelta(days=2)))["albumId"] == album
-        assert await weekly.current(db, NOW + timedelta(days=7)) is None  # nothing new to choose
+        assert (await weekly.current(db, now=NOW)) == {"albumId": album, "since": "2026-12-21", "personal": False}
+        assert (await weekly.current(db, now=NOW + timedelta(days=2)))["albumId"] == album
+        assert await weekly.current(db, now=NOW + timedelta(days=7)) is None  # nothing new to choose
     body = {"album_id": album}
     assert (await client.put(f"{API}/admin/weekly", json=body, headers=me["headers"])).status_code == 403
     assert (await client.put(f"{API}/admin/weekly", json=body, headers=mod["headers"])).status_code == 200
     assert (await client.get(f"{API}/snapshot")).json()["weekly"]["albumId"] == album
 
 
+async def test_everybody_gets_an_album_of_their_genres(client):
+    voters = [await sign_up(client, n) for n in ("voter1", "voter2")]
+    people = {n: await sign_up(client, n) for n in ("rocker", "popper", "nobody")}
+    async with Session() as db:
+        artists, albums = {}, {}
+        for genre in ("rock", "pop"):
+            db.add(tag := Tag(name=genre))
+            artists[genre] = Artist(name=f"{genre} star")
+            db.add(artists[genre])
+            await db.flush()
+            db.add(ArtistTag(artist_id=artists[genre].id, tag_id=tag.id, weight=100))
+            for n in range(3):
+                item = Album(title=f"{genre} {n}", release_year=2000 + n)
+                db.add(item)
+                await db.flush()
+                db.add_all([AlbumArtist(album_id=item.id, artist_id=artists[genre].id),
+                            AlbumTag(album_id=item.id, tag_id=tag.id, weight=100)])
+                albums.setdefault(genre, []).append(item.id)
+        await db.commit()
+    for who in voters:
+        for album_id in albums["rock"] + albums["pop"]:
+            await rate(client, who, album_id, 4)
+    async with Session() as db:
+        await ratings_repo.refresh_album_stats(db)
+
+    async def pick(name, genre):
+        body = {"artists": [{"id": artists[genre].id}]}
+        answer = await client.put(f"{API}/users/me/artists", json=body, headers=people[name]["headers"])
+        assert answer.status_code == 200, answer.text
+
+    async def of(name):
+        return (await client.get(f"{API}/snapshot", headers=people[name]["headers"])).json()["weekly"]
+
+    await pick("rocker", "rock")
+    await pick("popper", "pop")
+    rock = await of("rocker")
+    assert rock["personal"] and rock["albumId"] in albums["rock"]
+    assert (await of("popper"))["albumId"] in albums["pop"]
+    assert (await of("nobody"))["personal"] is False
+    await rate(client, people["rocker"], rock["albumId"], 5)
+    assert await of("rocker") == rock  # stays for the whole week
+
+    offered = {rock["albumId"]}
+    async with Session() as db:
+        for week in (1, 2):
+            later = await weekly.current(db, people["rocker"]["id"], datetime.now(UTC) + timedelta(weeks=week))
+            assert later["albumId"] in albums["rock"] and later["albumId"] not in offered
+            offered.add(later["albumId"])
+    await pick("rocker", "pop")
+    assert (await of("rocker"))["albumId"] in albums["pop"]
+
+
 async def test_streak(client, album):
     me = await sign_up(client, "anna")
-    await add(me["id"], album, *[(f"T{n}", NOW - timedelta(days=n), 1000, "spotify") for n in (1, 2, 5, 6, 7, 8)],
-              ("Top", NOW, 1000, "spotify_top"))
+    await add(me["id"], album, *[(f"T{n}", NOW - timedelta(days=n), 1000, "lastfm") for n in (1, 2, 5, 6, 7, 8)])
     async with Session() as db:
         s = await listening.streak(db, me["id"], "UTC", NOW)
         assert (s["current"], s["longest"], s["today"]) == (2, 4, False)
@@ -111,35 +161,14 @@ async def test_streak(client, album):
     assert (await client.get(f"{API}/analytics/me/streak", headers=me["headers"])).status_code == 200
 
 
-async def test_lost_plays_are_noted_until_a_file_covers_them(client, album):
-    me = await sign_up(client, "anna")
-    async with Session() as db:
-        account = ExternalAccount(user_id=me["id"], provider="spotify", external_username="a",
-                                  last_sync_at=NOW - timedelta(days=5))
-        db.add(account)
-        await db.commit()
-        plays = [{"played_at": NOW - timedelta(minutes=3 * n)} for n in range(50)]
-        await imports.note_gap(db, account, plays[:49])  # everything has fitted into the answer
-        assert await db.scalar(select(ListenGap)) is None
-        await imports.note_gap(db, account, plays)
-    await add(me["id"], album, ("Now", NOW, 1000, "spotify"))
-    async with Session() as db:
-        assert (await listening.stats(db, me["id"], "week", "UTC", NOW))["gaps"] == [
-            {"from": "2026-12-19", "to": "2026-12-24"}]
-        assert (await listening.stats(db, me["id"], "day", "UTC", NOW, date(2026, 12, 1)))["gaps"] == []
-        await history.save(db, me["id"], [HistoryPlay(artist="Slowdive", track="Alison", at=NOW - timedelta(days=3),
-                                                      ms=60_000)])
-        assert (await listening.stats(db, me["id"], "week", "UTC", NOW))["gaps"] == []
-
-
 async def test_year_summary(client, album):
     me = await sign_up(client, "anna")
     empty = (await client.get(f"{API}/analytics/me/year?year=2001", headers=me["headers"])).json()
     assert (empty["albums"], empty["artists"], empty["genres"], empty["avgScore"]) == ([], [], [], 0)
     await rate(client, me, album, 4.5)
     year = datetime.now(UTC).year
-    await add(me["id"], album, ("Alison", datetime(year, 1, 5, tzinfo=UTC), 1000, "spotify"),
-              ("Old", datetime(year - 1, 1, 5, tzinfo=UTC), 1000, "spotify"))
+    await add(me["id"], album, ("Alison", datetime(year, 1, 5, tzinfo=UTC), 1000, "lastfm"),
+              ("Old", datetime(year - 1, 1, 5, tzinfo=UTC), 1000, "lastfm"))
     s = (await client.get(f"{API}/analytics/me/year", headers=me["headers"])).json()
     assert (s["ratings"], s["avgScore"], s["plays"]) == (1, 4.5, 1)
     assert s["albums"][0]["title"] == "Souvlaki" and s["artists"][0]["name"] == "Slowdive"

@@ -1,4 +1,4 @@
-"""Listening statistics: how long, what and when. Counts real plays only ("spotify_top" rows are favourites)."""
+"""Listening statistics: how long, what and when."""
 
 from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, timedelta
@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
-from app.models import Album, AlbumTag, Artist, ArtistTag, Listen, ListenGap, Track
+from app.models import Album, AlbumTag, Artist, ArtistTag, Listen, Track
 from app.repositories import catalog as repo
 from app.services import math_model as mm
 
@@ -28,8 +28,7 @@ async def _durations(db: AsyncSession, user_id: str, rows: list) -> tuple[list[i
     """Length of every play and how many of them had to be estimated by the average length."""
     known = {(artist_id, title.lower()): ms for artist_id, title, ms in await db.execute(
         select(Listen.artist_id, Listen.track_title, Listen.duration_ms)
-        .where(Listen.user_id == user_id, Listen.duration_ms.is_not(None),
-               Listen.source != "spotify_file"))}  # the export stores the time listened, not the length
+        .where(Listen.user_id == user_id, Listen.duration_ms.is_not(None)))}
     albums = {r.album_id for r in rows if r.album_id}
     in_album = {(album_id, title.lower()): ms for album_id, title, ms in await db.execute(
         select(Track.album_id, Track.title, Track.length_ms)
@@ -81,7 +80,7 @@ async def streak(db: AsyncSession, user_id: str, tz_name: str, now: datetime | N
     tz = timezone(tz_name)
     today = (now or datetime.now(UTC)).astimezone(tz).date()
     plays = Counter(at.astimezone(tz).date() for at in await db.scalars(
-        select(Listen.played_at).where(Listen.user_id == user_id, Listen.source != "spotify_top")))
+        select(Listen.played_at).where(Listen.user_id == user_id)))
     longest = run = 0
     previous = None
     for day in sorted(plays):
@@ -95,13 +94,6 @@ async def streak(db: AsyncSession, user_id: str, tz_name: str, now: datetime | N
                      for n in range(365)]}
 
 
-async def _gaps(db: AsyncSession, user_id: str, tz: ZoneInfo, start: date, end: date) -> list[dict]:
-    """Days of the period for which Spotify could not return every play."""
-    rows = await db.scalars(select(ListenGap).where(ListenGap.user_id == user_id).order_by(ListenGap.started_at))
-    days = [(g.started_at.astimezone(tz).date(), g.ended_at.astimezone(tz).date()) for g in rows]
-    return [{"from": a.isoformat(), "to": b.isoformat()} for a, b in days if a <= end and b >= start]
-
-
 async def stats(db: AsyncSession, user_id: str, period: str, tz_name: str, now: datetime | None = None,
                 day: date | None = None) -> dict:
     """`day` picks the date for the period "day"; other periods end today."""
@@ -113,7 +105,7 @@ async def stats(db: AsyncSession, user_id: str, period: str, tz_name: str, now: 
         select(Listen.played_at, Listen.track_title, Listen.artist_id, Listen.album_id, Listen.duration_ms,
                Artist.name.label("artist"), Album.title.label("album"))
         .join(Artist, Artist.id == Listen.artist_id).outerjoin(Album, Album.id == Listen.album_id)
-        .where(Listen.user_id == user_id, Listen.source != "spotify_top")
+        .where(Listen.user_id == user_id)
         .order_by(Listen.played_at.desc()))).all())
     since = everything[-1].played_at.astimezone(tz).date() if everything else None
     size = PERIODS[period]
@@ -143,7 +135,6 @@ async def stats(db: AsyncSession, user_id: str, period: str, tz_name: str, now: 
     return {
         "period": period, "date": today.isoformat(), "since": since.isoformat() if since else None,
         "totalMs": total, "plays": len(rows), "estimated": estimated,
-        "gaps": await _gaps(db, user_id, tz, start, today),
         "tracks": len(tracks), "artists": len(artists), "albums": len(albums), "activeDays": len(by_day),
         "avgMsPerDay": round(total / max(1, (today - first).days + 1)),
         "timeline": _timeline(first if (size or 0) > DAILY_UP_TO or not size else start, today, by_day),

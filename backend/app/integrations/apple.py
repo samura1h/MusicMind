@@ -23,6 +23,13 @@ async def album(album_id: str, country: str) -> dict | None:
     return next((r for r in data.get("results", []) if r.get("collectionName")), None)
 
 
+async def album_songs(album_id: int, country: str) -> list[dict]:
+    data = await request_json("apple", "https://itunes.apple.com/lookup", endpoint="lookup/album-songs",
+                              cache_ttl=7 * DAY,
+                              params={"id": album_id, "country": country, "entity": "song", "limit": 200})
+    return [r for r in data.get("results", []) if r.get("wrapperType") == "track" and r.get("trackName")]
+
+
 async def songs(ids: list[str], country: str) -> dict[str, dict]:
     data = await request_json("apple", "https://itunes.apple.com/lookup", endpoint="lookup/song", cache_ttl=7 * DAY,
                               params={"id": ",".join(ids), "country": country, "entity": "song"})

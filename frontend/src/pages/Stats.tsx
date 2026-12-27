@@ -11,7 +11,6 @@ import { ArtistPhoto } from "@/components/ArtistPhoto";
 import { Backdrop } from "@/components/Backdrop";
 import { Cover } from "@/components/Cover";
 import { Streak } from "@/components/Streak";
-import { HistoryUpload } from "@/components/HistoryUpload";
 import { Button, EmptyState, Segmented, Skeleton } from "@/components/ui";
 import { count, date, duration, num, percent } from "@/lib/format";
 
@@ -26,7 +25,6 @@ interface Listening {
   topArtists: (Top & { id: string; name: string })[];
   topAlbums: (Top & { id: string; title: string; artist: string })[];
   genres: { tag: string; ms: number }[];
-  gaps?: { from: string; to: string }[]; // коли Spotify міг віддати не все
   recent: { title: string; artist: string; artistId: string; albumId: string | null; playedAt: string }[];
 }
 
@@ -150,7 +148,7 @@ function startsLate(s: Listening) {
   return days > 0 && Date.parse(s.since!) > Date.now() - days * 86_400_000;
 }
 
-function Report({ s, onUpload }: { s: Listening; onUpload: () => void }) {
+function Report({ s }: { s: Listening }) {
   const late = startsLate(s);
   const best = s.topAlbums.find((a) => albumsById.has(a.id));
   const format = s.timeline.unit === "day" ? day : month;
@@ -165,14 +163,7 @@ function Report({ s, onUpload }: { s: Listening; onUpload: () => void }) {
       {late && (
         <section aria-labelledby="partial" className="rounded-[var(--radius-lg)] border border-line bg-surface p-5 md:p-6">
           <h2 id="partial" className="text-lg font-semibold">Це не весь період, а лише історія з {date(s.since!)}</h2>
-          <p className="mb-4 mt-1 max-w-[68ch] text-sm text-ink-2">Раніших прослуховувань на сайті немає: Spotify віддає лише останні 50 треків на момент підключення. Щоб побачити весь період, додайте історію з файлів Spotify.</p>
-          <HistoryUpload onDone={onUpload} />
-        </section>
-      )}
-      {s.gaps && s.gaps.length > 0 && (
-        <section aria-labelledby="gaps" className="rounded-[var(--radius-lg)] border border-line bg-surface p-5">
-          <h2 id="gaps" className="font-semibold">За {s.gaps.map((g) => (g.from === g.to ? date(g.from) : `${date(g.from)} – ${date(g.to)}`)).join(", ")} дані можуть бути неповні</h2>
-          <p className="mt-1 max-w-[68ch] text-sm text-ink-2">Сайт тоді не працював, а Spotify віддає лише останні 50 треків. Пропущене можна додати з файлів історії Spotify в налаштуваннях.</p>
+          <p className="mt-1 max-w-[68ch] text-sm text-ink-2">Раніших прослуховувань на сайті немає: з Last.fm беремо останні 12 місяців.</p>
         </section>
       )}
       <div className={cn("grid grid-cols-1 gap-6", best && "lg:grid-cols-[1.3fr_1fr]")}>
@@ -227,7 +218,7 @@ function Report({ s, onUpload }: { s: Listening; onUpload: () => void }) {
       </Panel>
 
       <p className="max-w-[68ch] text-sm text-ink-3">
-        Історія зібрана з {date(s.since!)}. Для треків з API час рахуємо за повною довжиною, тож пропущені на середині пісні його трохи завищують; у файлах Spotify час точний.
+        Історія зібрана з {date(s.since!)}. Час рахуємо за повною довжиною пісень, тож пропущені на середині його трохи завищують.
         {s.estimated > 0 && ` Для ${num(s.estimated)} з ${num(s.plays)} прослуховувань довжина невідома, тому взято середню.`}
       </p>
     </div>
@@ -255,7 +246,6 @@ export default function StatsPage() {
   const [period, setPeriod] = useState<Period>("day");
   const [chosen, setChosen] = useState<string | null>(null); // null — сьогодні
   const [state, setState] = useState<{ data: Listening | null; error: string }>({ data: null, error: "" });
-  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     if (!db.signedIn) return;
@@ -266,9 +256,9 @@ export default function StatsPage() {
       (e: Error) => { if (active) setState((s) => ({ data: s.data?.period === period ? s.data : null, error: e.message })); },
     );
     void load();
-    const timer = setInterval(load, 5 * 60_000); // так само часто, як синхронізація зі Spotify
+    const timer = setInterval(load, 5 * 60_000); // так само часто, як синхронізація з Last.fm
     return () => { active = false; clearInterval(timer); };
-  }, [db.signedIn, period, chosen, version]);
+  }, [db.signedIn, period, chosen]);
 
   if (!db.signedIn) {
     return <EmptyState icon={<Headphones size={22} />} title="Увійдіть, щоб побачити статистику" action={<Link to="/login"><Button variant="primary">Увійти</Button></Link>} />;
@@ -276,7 +266,6 @@ export default function StatsPage() {
   const { data, error } = state;
   const shownDay = chosen ?? iso(new Date());
   const stale = !data || data.period !== period || (period === "day" && data.date !== shownDay);
-  const connected = db.integrations.spotify.connected || db.integrations.lastfm.connected;
 
   return (
     <div>
@@ -290,14 +279,11 @@ export default function StatsPage() {
       ) : stale ? (
         <div className="space-y-6" aria-label="Завантажуємо"><Skeleton className="h-24" /><Skeleton className="h-72" /></div>
       ) : data.plays > 0 ? (
-        <Report s={data} onUpload={() => setVersion((v) => v + 1)} />
+        <Report s={data} />
       ) : data.since ? (
         <EmptyState icon={<Headphones size={22} />} title={period === "day" ? "Цього дня прослуховувань немає" : "За цей період прослуховувань немає"}>{period === "day" ? "Виберіть інший день або довший період." : "Виберіть довший період."}</EmptyState>
       ) : (
-        <EmptyState icon={<Headphones size={22} />} title="Прослуховувань ще немає"
-          action={!connected && <Link to="/settings"><Button variant="primary">Підключити Spotify чи Last.fm</Button></Link>}>
-          {connected ? "Увімкніть щось у Spotify: прослухане з'являється тут протягом кількох хвилин." : "Підключіть Spotify або Last.fm, і тут з'явиться ваша історія."}
-        </EmptyState>
+        <EmptyState icon={<Headphones size={22} />} title="Прослуховувань ще немає" />
       )}
     </div>
   );

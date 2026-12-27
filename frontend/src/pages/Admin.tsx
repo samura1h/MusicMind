@@ -13,7 +13,7 @@ const statusLabel = { open: "Відкрита", resolved: "Прийнято", re
 const statusClass = { open: "text-warning bg-warning/12 border-warning/30", resolved: "text-success bg-success/12 border-success/30", rejected: "text-ink-3 bg-raised border-line" } as const;
 
 interface Health { provider: string; enabled: boolean; requests: number; p50: number | null; cache: number | null; errors: number | null }
-const names: Record<string, string> = { musicbrainz: "MusicBrainz", lastfm: "Last.fm", spotify: "Spotify" };
+const names: Record<string, string> = { musicbrainz: "MusicBrainz", lastfm: "Last.fm" };
 
 export default function AdminPage() {
   const db = useDb();
