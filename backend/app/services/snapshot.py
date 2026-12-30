@@ -2,7 +2,7 @@
 
 import json
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cache import unchanged
@@ -12,8 +12,6 @@ from app.models import (
     Artist,
     ArtistTag,
     Follow,
-    ListItem,
-    MusicList,
     Rating,
     Report,
     Review,
@@ -68,12 +66,6 @@ async def build(db: AsyncSession, me: User | None) -> str:
         reviews_q = reviews_q.where(Review.is_hidden.is_(False))
     reviews = (await db.execute(reviews_q)).all()
 
-    lists_q = select(MusicList).where(or_(MusicList.is_public, MusicList.user_id == (me.id if me else "")))
-    lists = list(await db.scalars(lists_q))
-    items: dict[str, list] = {}
-    for item in await db.scalars(select(ListItem).order_by(ListItem.position)):
-        items.setdefault(item.list_id, []).append(item)
-
     mine, following, reports, track_ratings = None, [], [], []
     picked: list[str] = []
     advised: list[str] = []
@@ -98,7 +90,6 @@ async def build(db: AsyncSession, me: User | None) -> str:
     own = {
         "me": mine, "users": users,
         "reviews": [{"id": i, "userId": u, "albumId": a, "date": at.date().isoformat()} for i, u, a, at in reviews],
-        "lists": [serialize.music_list(x, items.get(x.id, [])) for x in lists],
         "reports": reports, "following": following, "daily": await daily.current(db, me.id if me else None),
         "trackRatings": track_ratings, "favouriteArtists": picked, "advised": advised,
     }

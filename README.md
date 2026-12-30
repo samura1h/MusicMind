@@ -73,7 +73,7 @@ cd .. && docker compose -f docker-compose.e2e.yml down
 
 - Дизайн — за DESIGN.md (темна тема, шрифт Onest), React 19.
 - Фронтенд отримує дані одним запитом `GET /api/v1/snapshot` і зберігає їх у Zustand; TanStack Query,
-  openapi-typescript, react-hook-form, zod і dnd-kit не використані (порядок у списку змінюється кнопками).
+  openapi-typescript, react-hook-form, zod і dnd-kit не використані.
 - Знімок не містить пісень і текстів рецензій: їх віддає `GET /albums/{id}/details`, коли відкрито альбом.
 - Формула (2.5) нормується між найменш і найбільш популярним альбомом: `(lg L - lg Lmin) / (lg Lmax - lg Lmin)`.
 - У формулі (2.6) косинус рахується лише за додатними компонентами профілю.

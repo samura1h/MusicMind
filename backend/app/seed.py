@@ -23,8 +23,6 @@ from app.models import (
     Artist,
     ArtistTag,
     Follow,
-    ListItem,
-    MusicList,
     Rating,
     Report,
     Review,
@@ -100,13 +98,6 @@ async def seed() -> None:
                           rating_id=ratings[key], title=r.get("title"), body=r["body"], likes_count=r["likes"],
                           created_at=datetime.fromisoformat(r["date"]).replace(tzinfo=UTC)))
         await db.flush()
-        for entry in data["lists"]:
-            db.add(MusicList(id=real(entry["id"]), user_id=real(entry["userId"]), title=entry["title"],
-                             description=entry.get("description", ""), is_ranked=entry["ranked"]))
-            await db.flush()
-            for position, item in enumerate(entry["items"]):
-                db.add(ListItem(list_id=real(entry["id"]), album_id=real(item["albumId"]), position=position,
-                                note=item.get("note")))
         for r in data["reports"]:
             db.add(Report(reporter_id=real(r["reporterId"]), review_id=real(r["reviewId"]), reason=r["reason"],
                           status=r["status"]))

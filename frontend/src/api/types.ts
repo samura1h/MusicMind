@@ -122,15 +122,6 @@ export interface Notification {
   actor: { username: string; displayName: string } | null;
 }
 
-export interface MusicList {
-  id: ID;
-  userId: ID;
-  title: string;
-  description?: string;
-  ranked: boolean;
-  items: { albumId: ID; note?: string }[];
-}
-
 export interface Report {
   id: ID;
   reviewId: ID;
@@ -158,7 +149,6 @@ export interface Snapshot {
   users: User[];
   ratings: Rating[];
   reviews: ReviewMark[];
-  lists: MusicList[];
   reports: Report[];
   following: ID[];
   /** personal — дібраний за жанрами людини; інакше спільний, його бачать гості. */

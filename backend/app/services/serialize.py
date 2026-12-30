@@ -62,9 +62,3 @@ def review(r, score: float) -> dict:
 def reply(r) -> dict:
     return {"id": r.id, "reviewId": r.review_id, "userId": r.user_id, "body": r.body, "hidden": r.is_hidden,
             "date": r.created_at.date().isoformat()}
-
-
-def music_list(entry, items) -> dict:
-    return {"id": entry.id, "userId": entry.user_id, "title": entry.title, "description": entry.description,
-            "ranked": entry.is_ranked, "public": entry.is_public,
-            "items": [{"albumId": i.album_id, "note": i.note} for i in items]}

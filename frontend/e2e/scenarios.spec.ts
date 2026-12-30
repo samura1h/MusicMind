@@ -204,23 +204,6 @@ test("аватарка: завантажити, побачити в профіл
   await expect(page.getByRole("button", { name: "Завантажити фото" })).toBeVisible();
 });
 
-test("створення списку й додавання альбому", async ({ page }) => {
-  const name = `e2e_list_${stamp}`;
-  await register(page, name);
-  await page.goto(`/u/${name}`);
-  await page.getByRole("tab", { name: "Списки" }).click();
-  await page.getByLabel("Назва нового списку").fill("Нічний список");
-  await page.getByRole("button", { name: "Створити" }).click();
-  await expect(page.getByRole("link", { name: /Нічний список/ })).toBeVisible();
-  await openAlbum(page, "Dummy");
-  await page.getByLabel("Додати в список").selectOption({ label: "Нічний список" });
-  await expect(page.getByText("Додано до «Нічний список»")).toBeVisible();
-  await page.goto(`/u/${name}`);
-  await page.getByRole("tab", { name: "Списки" }).click();
-  await page.getByRole("link", { name: /Нічний список/ }).click();
-  await expect(page.getByRole("link", { name: "Dummy" }).first()).toBeVisible();
-});
-
 test("скарга на рецензію → модератор приховує", async ({ page, browser }) => {
   await register(page, `e2e_report_${stamp}`);
   await openAlbum(page, "Souvlaki");

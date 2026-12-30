@@ -172,12 +172,12 @@ test("телефон 390 px: жодна сторінка не ширша за е
   page.on("pageerror", (e) => errors.push(e.message));
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, "marta");
-  const { album, artist, list } = await page.evaluate(async () => {
+  const { album, artist } = await page.evaluate(async () => {
     const data = await (await fetch("/api/v1/snapshot")).json();
-    return { album: data.albums[0].id, artist: data.artists[0].id, list: data.lists[0].id };
+    return { album: data.albums[0].id, artist: data.artists[0].id };
   });
   for (const path of ["/", "/search", "/search?q=a", "/charts", `/album/${album}`, `/artist/${artist}`, "/u/marta", "/u/sofia", "/compare/sofia",
-    `/list/${list}`, "/me/taste", "/me/year", "/me/notifications", "/me/artists", "/settings", "/admin"]) {
+    "/me/taste", "/me/year", "/me/notifications", "/me/artists", "/settings", "/admin"]) {
     await page.goto(path);
     await expect(page.locator("main h1, main p").first()).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: path }).toBeLessThanOrEqual(390);

@@ -8,13 +8,11 @@ import { useApp } from "@/store/app";
 import { AlbumCard, ReviewCard } from "@/components/cards";
 import { Backdrop } from "@/components/Backdrop";
 import { TopCard } from "@/components/TopCard";
-import { Cover } from "@/components/Cover";
-import { NewList } from "@/components/AddToList";
 import { Avatar, Button, EmptyState, Segmented, Skeleton } from "@/components/ui";
 import { count, date, percent } from "@/lib/format";
 import NotFound from "./NotFound";
 
-type Tab = "ratings" | "loved" | "reviews" | "lists";
+type Tab = "ratings" | "loved" | "reviews";
 
 export default function ProfilePage() {
   const { username = "" } = useParams();
@@ -28,7 +26,6 @@ export default function ProfilePage() {
   const ratings = db.ratingsOf(user.id).slice().sort((a, b) => b.score - a.score);
   const loved = user.favorites.filter((id) => albumsById.has(id));
   const reviews = db.reviews.filter((r) => r.userId === user.id);
-  const lists = db.lists.filter((l) => l.userId === user.id);
   const compat = isMe || !db.signedIn ? null : db.compat(db.me.id, user.id);
   const isFollowing = db.following.includes(user.id);
 
@@ -42,7 +39,7 @@ export default function ProfilePage() {
           <p className="mt-1 text-ink-2">@{user.username} · з {date(user.joined)} {user.role !== "user" && <>· {user.role === "admin" ? "адміністратор" : "модератор"}</>}</p>
           {user.bio && <p className="mt-3 max-w-[60ch]">{user.bio}</p>}
           <p className="num mt-4 flex flex-wrap gap-2 text-sm">
-            {[count(ratings.length, ["оцінка", "оцінки", "оцінок"]), count(reviews.length, ["рецензія", "рецензії", "рецензій"]), count(lists.length, ["список", "списки", "списків"])]
+            {[count(ratings.length, ["оцінка", "оцінки", "оцінок"]), count(reviews.length, ["рецензія", "рецензії", "рецензій"])]
               .map((text) => <span key={text} className="inline-flex h-8 items-center rounded-full bg-ink/10 px-3">{text}</span>)}
           </p>
         </div>
@@ -73,7 +70,7 @@ export default function ProfilePage() {
 
       <div className="mt-12">
         <Segmented<Tab> label="Розділ профілю" value={tab} onChange={setTab} options={[
-          { value: "ratings", label: "Оцінені" }, { value: "loved", label: "Улюблені" }, { value: "reviews", label: "Рецензії" }, { value: "lists", label: "Списки" },
+          { value: "ratings", label: "Оцінені" }, { value: "loved", label: "Улюблені" }, { value: "reviews", label: "Рецензії" },
         ]} />
         <div className="mt-6">
           {tab === "ratings" && !ratings.length && <EmptyState icon={<Star size={22} />} title="Оцінених альбомів ще немає" />}
@@ -91,26 +88,6 @@ export default function ProfilePage() {
             </div>
           )}
           {tab === "reviews" && (reviews.length ? <Reviews username={user.username} /> : <EmptyState icon={<ListMusic size={22} />} title="Рецензій ще немає" />)}
-          {tab === "lists" && isMe && <NewList />}
-          {tab === "lists" && (lists.length ? (
-            <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {lists.map((l) => (
-                <li key={l.id}>
-                  <Link to={`/list/${l.id}`} className="group flex gap-4 rounded-[var(--radius-lg)] border border-line bg-surface p-4 hover:border-line-strong">
-                    <div className="flex w-36 shrink-0 -space-x-8">
-                      {l.items.slice(0, 4).map((it, i) => (
-                        <div key={it.albumId} className="w-14" style={{ zIndex: 4 - i }}><Cover album={albumsById.get(it.albumId)!} /></div>
-                      ))}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="font-semibold group-hover:text-accent">{l.title}</p>
-                      <p className="text-sm text-ink-3">{count(l.items.length, ["альбом", "альбоми", "альбомів"])}{l.ranked ? " · рейтинг" : ""}</p>
-                    </div>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : <EmptyState icon={<ListMusic size={22} />} title="Списків ще немає" />)}
         </div>
       </div>
     </div>

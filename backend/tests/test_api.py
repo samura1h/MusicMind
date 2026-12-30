@@ -90,15 +90,8 @@ async def test_moderation_and_blocking(client, album):
         assert (await client.get(f"{API}/admin/{path}", headers=mod["headers"])).status_code == 200
 
 
-async def test_lists_and_follows(client, album):
+async def test_follows(client, album):
     anna, bohdan = await sign_up(client, "anna"), await sign_up(client, "bohdan")
-    created = (await client.post(f"{API}/lists", json={"title": "Топ", "is_public": False},
-                                 headers=anna["headers"])).json()
-    url = f"{API}/lists/{created['id']}"
-    items = await client.put(f"{url}/items", json=[{"album_id": album}], headers=anna["headers"])
-    assert items.json()["items"] == [{"albumId": album, "note": None}]
-    assert (await client.get(url)).status_code == 404
-    assert (await client.delete(url, headers=bohdan["headers"])).status_code == 403
     assert (await client.post(f"{API}/users/anna/follow", headers=anna["headers"])).status_code == 422
     assert (await client.post(f"{API}/users/anna/follow", headers=bohdan["headers"])).status_code == 204
     await client.put(f"{API}/ratings", json={"target_id": album, "score": 5}, headers=anna["headers"])

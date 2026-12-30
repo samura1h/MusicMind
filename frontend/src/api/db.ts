@@ -181,7 +181,6 @@ function buildDb(data: Snapshot, notInterested: string[]) {
   return {
     me, albums, artists, users, ratings: valued, reviews, globalAvg, following,
     signedIn: data.me !== null,
-    lists: data.lists,
     reports: data.reports,
     /** Ключі жанрів, які я вибрав. */
     genres,

@@ -19,7 +19,6 @@ from app.models import (
     ArtistTag,
     DailyAlbum,
     FavouriteArtist,
-    ListItem,
     PersonalDaily,
     Rating,
     RatingHistory,
@@ -225,13 +224,6 @@ async def merge(db: AsyncSession, edition: Album, main: Album) -> None:
     await db.execute(update(PersonalDaily).where(PersonalDaily.album_id == edition.id).values(album_id=main.id),
                      execution_options=quiet)
 
-    has_main = set(await db.scalars(select(ListItem.list_id).where(ListItem.album_id == main.id)))
-    log["lists"] = []
-    for item in list(await db.scalars(select(ListItem).where(ListItem.album_id == edition.id))):
-        log["lists"].append([item.list_id, item.position, item.note])
-        await db.delete(item)
-        if item.list_id not in has_main:
-            db.add(ListItem(list_id=item.list_id, album_id=main.id, position=item.position, note=item.note))
     log["tops"] = []
     for user in list(await db.scalars(select(User).where(User.top["albums"].contains([edition.id])))):
         log["tops"].append([user.id, user.top["albums"]])
@@ -271,13 +263,6 @@ async def split(db: AsyncSession, edition: Album) -> Album:
                      execution_options=quiet)
     await db.execute(update(RatingHistory).where(RatingHistory.id.in_(log.get("history", [])))
                      .values(album_id=edition.id), execution_options=quiet)
-    for list_id, position, note in log.get("lists", []):
-        item = await db.get(ListItem, (list_id, main.id))
-        if item and (item.position, item.note) == (position, note):
-            await db.delete(item)
-            await db.flush()
-        if item:
-            db.add(ListItem(list_id=list_id, album_id=edition.id, position=position, note=note))
     for user_id, before in log.get("tops", []):
         user = await db.get(User, user_id)
         after = list(dict.fromkeys(main.id if a == edition.id else a for a in before))

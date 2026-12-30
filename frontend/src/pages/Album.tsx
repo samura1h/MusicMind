@@ -11,7 +11,6 @@ import { ArtistPhoto } from "@/components/ArtistPhoto";
 import { AlbumHeart } from "@/components/AlbumHeart";
 import { Backdrop } from "@/components/Backdrop";
 import { Sleeve } from "@/components/Sleeve";
-import { AddToList } from "@/components/AddToList";
 import { TrackRatings, TracksToggle } from "@/components/TrackRatings";
 import { Waveform } from "@/components/Waveform";
 import { AlbumCard, ReviewCard } from "@/components/cards";
@@ -112,7 +111,6 @@ function AlbumView({ albumId }: { albumId: string }) {
               {want ? <BookmarkCheck size={17} className="text-accent" /> : <Bookmark size={17} />} Хочу послухати
             </Button>
             <AlbumHeart album={album} />
-            <AddToList albumId={album.id} />
           </div>
         </div>
       </div>

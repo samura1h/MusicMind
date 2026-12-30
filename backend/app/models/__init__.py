@@ -289,24 +289,6 @@ class PersonalDaily(Base):
     album_id: Mapped[str] = fk("albums.id", index=True)
 
 
-class MusicList(Base):
-    __tablename__ = "lists"
-    id: Mapped[str] = pk()
-    user_id: Mapped[str] = fk("users.id", index=True)
-    title: Mapped[str] = mapped_column(String(120))
-    description: Mapped[str] = mapped_column(String(1000), default="")
-    is_public: Mapped[bool] = mapped_column(default=True)
-    is_ranked: Mapped[bool] = mapped_column(default=False)
-
-
-class ListItem(Base):
-    __tablename__ = "list_items"
-    list_id: Mapped[str] = fk("lists.id", primary_key=True)
-    album_id: Mapped[str] = fk("albums.id", primary_key=True)
-    position: Mapped[int]
-    note: Mapped[str | None] = mapped_column(String(300))
-
-
 class Report(Base):
     __tablename__ = "reports"
     id: Mapped[str] = pk()

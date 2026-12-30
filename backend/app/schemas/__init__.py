@@ -85,18 +85,6 @@ class ReportIn(BaseModel):
     reason: str = Field(min_length=3, max_length=300)
 
 
-class ListIn(BaseModel):
-    title: str = Field(min_length=1, max_length=120)
-    description: str = Field("", max_length=1000)
-    is_public: bool = True
-    is_ranked: bool = False
-
-
-class ListItemIn(BaseModel):
-    album_id: str
-    note: str | None = Field(None, max_length=300)
-
-
 class ProfilePatch(BaseModel):
     display_name: str | None = Field(None, min_length=1, max_length=80)
     username: str | None = Field(None, pattern=r"^[a-z0-9_]{3,32}$")

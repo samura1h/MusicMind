@@ -189,7 +189,7 @@ export default function SettingsPage() {
             </dl>
           </Group>
 
-          <Group id="delete" title="Видалити акаунт" desc="Разом з акаунтом зникнуть ваші оцінки, рецензії та списки. Повернути їх не можна.">
+          <Group id="delete" title="Видалити акаунт" desc="Разом з акаунтом зникнуть ваші оцінки, рецензії та улюблені альбоми. Повернути їх не можна.">
             <DeleteAccount />
           </Group>
         </div>
