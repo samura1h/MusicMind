@@ -35,7 +35,7 @@ function AlbumView({ albumId }: { albumId: string }) {
   const stats = db.stats(album.id);
   const mine = db.myScore(album.id);
   const { saveReview, toggleWant } = useApp();
-  const want = useApp((s) => s.wantToListen.includes(album.id));
+  const want = db.wanted.includes(album.id);
   const toast = useToast();
 
   const [sort, setSort] = useState<"popular" | "new">("popular");
@@ -107,7 +107,7 @@ function AlbumView({ albumId }: { albumId: string }) {
             <Button variant="primary" onClick={() => setWriting((w) => !w)} aria-expanded={writing}>
               <PenLine size={17} aria-hidden="true" /> {myReview ? "Редагувати рецензію" : "Написати рецензію"}
             </Button>
-            <Button onClick={() => { toggleWant(album.id); toast(want ? "Прибрано зі «Хочу послухати»" : "Додано до «Хочу послухати»"); }} aria-pressed={want}>
+            <Button onClick={() => { void toggleWant(album.id).then((ok) => { if (ok) toast(want ? "Прибрано зі «Хочу послухати»" : "Додано до «Хочу послухати»"); }); }} aria-pressed={want}>
               {want ? <BookmarkCheck size={17} className="text-accent" /> : <Bookmark size={17} />} Хочу послухати
             </Button>
             <AlbumHeart album={album} />

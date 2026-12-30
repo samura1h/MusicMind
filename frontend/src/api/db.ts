@@ -188,6 +188,8 @@ function buildDb(data: Snapshot, notInterested: string[]) {
     tasteKnown: !data.me || genres.length > 0 || pickedArtists.length > 0,
     /** Виконавці, яких я вибрав сам. */
     favouriteArtists: pickedArtists.map((a) => a.id),
+    /** «Хочу послухати», останні збережені спершу. */
+    wanted: data.wanted,
     dailyIsPersonal: data.daily?.personal ?? false,
     daily: data.daily ? albumsById.get(data.daily.albumId) : undefined,
     /** Головний альбом для прихованого видання. */

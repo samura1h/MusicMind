@@ -69,6 +69,7 @@ async def build(db: AsyncSession, me: User | None) -> str:
     mine, following, reports, track_ratings = None, [], [], []
     picked: list[str] = []
     advised: list[str] = []
+    wanted: list[str] = []
     if me:
         mine = serialize.me(me, favorites.get(me.id))
         following = list(await db.scalars(select(Follow.followee_id).where(Follow.follower_id == me.id)))
@@ -77,6 +78,7 @@ async def build(db: AsyncSession, me: User | None) -> str:
             .where(Rating.user_id == me.id, Rating.target_type == "track"))]
         picked = [a.id for a in await repo.picked_artists(db, me.id)]
         advised = sorted(await repo.advised_albums(db, me.id))
+        wanted = await repo.wanted_albums(db, me.id)
     if is_moderator(me):
         rows = await db.execute(
             select(Report, Review, ReviewReply, func.coalesce(Album.main_album_id, Album.id))
@@ -91,6 +93,6 @@ async def build(db: AsyncSession, me: User | None) -> str:
         "me": mine, "users": users,
         "reviews": [{"id": i, "userId": u, "albumId": a, "date": at.date().isoformat()} for i, u, a, at in reviews],
         "reports": reports, "following": following, "daily": await daily.current(db, me.id if me else None),
-        "trackRatings": track_ratings, "favouriteArtists": picked, "advised": advised,
+        "trackRatings": track_ratings, "favouriteArtists": picked, "advised": advised, "wanted": wanted,
     }
     return f"{json.dumps(own, ensure_ascii=False, separators=(',', ':'))[:-1]},{shared}}}"

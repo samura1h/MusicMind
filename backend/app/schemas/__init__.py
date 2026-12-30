@@ -121,6 +121,11 @@ class ArtistsIn(BaseModel):
     genres: list[Annotated[str, StringConstraints(max_length=20)]] | None = Field(None, max_length=20)
 
 
+class WantedIn(BaseModel):
+    """The list an older version kept in the browser, the oldest album first."""
+    albums: list[Annotated[str, StringConstraints(max_length=36)]] = Field(max_length=1000)
+
+
 class TopIn(BaseModel):
     """Only ids come from the browser: song titles and covers are read from Apple."""
     albums: list[Annotated[str, StringConstraints(max_length=36)]] = Field(max_length=5)
