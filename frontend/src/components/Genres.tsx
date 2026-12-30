@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
-import { albumsById, artistsById, useDb, type Db } from "@/api/db";
+import { artistsById, useDb, type Db } from "@/api/db";
 import type { Album } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { count } from "@/lib/format";
@@ -18,14 +18,6 @@ const PAGE = 30;
 function tally(names: string[]) {
   const n = new Map<string, number>();
   for (const name of names) n.set(name, (n.get(name) ?? 0) + 1);
-  return n;
-}
-
-/** Групи жанрів людини: за вибраними виконавцями, а якщо їх немає — за оцінками від 3. */
-function ownFamilies(db: Db) {
-  const picked = db.favouriteArtists.map((id) => genreFamily(artistsById.get(id)!));
-  const n = tally(picked.length ? picked : db.ratingsOf(db.me.id).filter((r) => r.score >= 3).map((r) => genreFamily(albumsById.get(r.albumId)!)));
-  n.delete(OTHER);
   return n;
 }
 
@@ -60,10 +52,10 @@ export function GenreTiles() {
     const family = genreFamily(a);
     albums.set(family, [...(albums.get(family) ?? []), a]);
   }
-  const own = ownFamilies(db);
+  const own = db.ownFamilies();
   const all = [...albums.keys()].sort((a, b) => Number(a === OTHER) - Number(b === OTHER) || albums.get(b)!.length - albums.get(a)!.length);
-  const mine = all.filter((f) => own.has(f)).sort((a, b) => own.get(b)! - own.get(a)!);
-  const rest = all.filter((f) => !own.has(f));
+  const mine = own.filter((f) => albums.has(f));
+  const rest = all.filter((f) => !own.includes(f));
   const byRating = ratedFirst(db);
   return (
     <div className="space-y-10">

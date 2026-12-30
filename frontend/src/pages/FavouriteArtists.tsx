@@ -81,7 +81,7 @@ export default function FavouriteArtistsPage() {
   const isNew = useSearchParams()[0].has("new");
   const [genres, setGenres] = useState<Genre[] | null>(null);
   const [error, setError] = useState("");
-  const [chosen, setChosen] = useState<string[]>([]);
+  const [chosen, setChosen] = useState<string[]>(db.genres);
   const [step, setStep] = useState<"genres" | "artists">("genres");
   const [picked, setPicked] = useState<Pick[]>(() => db.favouriteArtists.map((id) => ({ id, name: artistsById.get(id)!.name })));
   const [q, setQ] = useState("");
@@ -121,7 +121,7 @@ export default function FavouriteArtistsPage() {
   const save = async () => {
     setBusy(true);
     const artists = picked.map(({ id, deezer, genre }) => (id ? { id } : { deezer, genre }));
-    if (await run(() => api("/users/me/artists", "PUT", { artists }))) {
+    if (await run(() => api("/users/me/artists", "PUT", { artists, genres: chosen }))) {
       toast(picked.length ? "Збережено. Добираємо для вас музику" : "Список очищено");
       // Альбоми й схожих виконавців додає фонове завдання
       if (picked.length) for (const seconds of [20, 60, 150]) setTimeout(() => void reload(), seconds * 1000);

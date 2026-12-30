@@ -31,7 +31,7 @@ function MusicMindChart() {
             <Select id="genre" label="Жанр" value={genre} onChange={(v) => update("genre", v)} options={[{ value: "", label: "Усі жанри" }, ...genreOptions(allTags(db.albums))]} />
             <Select id="decade" label="Десятиліття" value={decade} onChange={(v) => update("decade", v)} options={[{ value: "", label: "Усі роки" }, ...decades.map((d) => ({ value: String(d), label: `${d}-ті` }))]} />
       </div>
-      <p className="mb-4 max-w-[62ch] text-sm text-ink-2">Порядок — за середньою оцінкою. Якщо вона однакова, вище альбом, який оцінило більше людей.</p>
+      <p className="mb-4 max-w-[62ch] text-sm text-ink-2">Порядок — за оцінкою. Якщо вона однакова, вище альбом, який оцінило більше людей.</p>
 
       {rows.length === 0 ? (
         <EmptyState icon={<BarChart3 size={22} />} title="За цими фільтрами альбомів немає">Спробуйте інше десятиліття або приберіть жанр.</EmptyState>
@@ -55,7 +55,7 @@ function MusicMindChart() {
                   <div className="hidden w-32 lg:block"><Waveform distribution={stats.distribution} mine={db.myScore(album.id)} height={32} compact /></div>
                   <div className="hidden sm:block"><QuickRate album={album} /></div>
                   <div className="hidden text-right text-sm xl:block">
-                    <p className="num text-ink-2">середня {decimal(stats.avg)}</p>
+                    <p className="num text-ink-2">{decimal(stats.avg)}</p>
                     <p className="num text-ink-3">{count(stats.count, ["оцінка", "оцінки", "оцінок"])}</p>
                   </div>
                   <ScoreBadge value={stats.avg} />

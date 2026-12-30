@@ -18,7 +18,7 @@ CLOSE = 0.7  # "Skryabin" and "Skriabin"
 async def titles_of(db: AsyncSession, artist: Artist) -> list[str]:
     return list(await db.scalars(
         select(Album.title).join(AlbumArtist).where(AlbumArtist.artist_id == artist.id, Album.main_album_id.is_(None))
-        .order_by(Album.lastfm_listeners.desc(), Album.title)))
+        .order_by(Album.deezer_fans.desc(), Album.title)))
 
 
 def close(a: str, b: str) -> bool:

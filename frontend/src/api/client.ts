@@ -27,12 +27,24 @@ export function refreshSession(): Promise<boolean> {
   return refreshing;
 }
 
+/** Зв'язок інколи зникає на мить: читання пробуємо ще раз, запис не повторюємо, бо він міг дійти. */
+async function request(url: string, init: RequestInit): Promise<Response> {
+  for (let left = init.method === "GET" ? 1 : 0; ; left--) {
+    try {
+      return await fetch(url, init);
+    } catch {
+      if (left <= 0) throw new ApiError(0, "Немає зв'язку із сайтом. Перевірте інтернет і спробуйте ще раз.");
+      await new Promise((done) => setTimeout(done, 500));
+    }
+  }
+}
+
 async function send(path: string, method: string, body?: unknown, retry = true): Promise<Response> {
   const headers: Record<string, string> = {};
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
   const file = body instanceof Blob;
   if (body !== undefined && !file) headers["Content-Type"] = "application/json";
-  const response = await fetch(BASE + path, { method, headers, body: body === undefined ? undefined : file ? body : JSON.stringify(body) });
+  const response = await request(BASE + path, { method, headers, body: body === undefined ? undefined : file ? body : JSON.stringify(body) });
   if (response.status === 401 && retry && accessToken && (await refreshSession())) {
     return send(path, method, body, false);
   }

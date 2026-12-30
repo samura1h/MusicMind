@@ -9,7 +9,7 @@ from collections.abc import Iterable
 
 FAMILIES = (
     ("Метал", re.compile(r"metal|thrash|grind|gorenoise")),
-    ("Хіп-хоп", re.compile(r"hip.?hop|gangsta|g-funk|jazz rap|conscious|^rap$|^trap$|grime|drill")),
+    ("Хіп-хоп", re.compile(r"hip.?hop|gangsta|g-funk|jazz rap|conscious|boom bap|\brap$|^trap$|grime|drill")),
     ("Інді", re.compile(r"indie|shoegaze|dream pop|jangle|lo-fi")),
     ("Панк", re.compile(r"punk|hardcore|emo|screamo")),
     ("Рок", re.compile(r"rock|rapcore|grunge|britpop|^alternative$|glam|new wave")),

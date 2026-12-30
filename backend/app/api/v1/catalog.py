@@ -117,7 +117,7 @@ async def artist_similar(artist_id: str, db: DB):
 @router.get("/charts")
 async def charts(db: DB, period: Literal["all", "year", "month"] = "all", genre: str | None = None,
                  year: int | None = None, page: int = Query(1, ge=1), size: int = Query(20, ge=1, le=50)):
-    """Chart by the plain mean of the ratings; of equal means the one with more ratings goes first."""
+    """Chart by the plain mean of the album scores (2.8); of equal means the one with more ratings goes first."""
     key = ("chart", period, genre, year, page, size, datetime.now(UTC).date())
     return Response(await unchanged(db, key, lambda: _chart(db, period, genre, year, page, size)),
                     media_type="application/json")
@@ -128,9 +128,10 @@ async def _chart(db: DB, period: str, genre: str | None, year: int | None, page:
     if period != "all":
         where.append(Rating.updated_at >= datetime.now(UTC) - timedelta(days=365 if period == "year" else 30))
     scores: dict[str, list[float]] = {}
-    for album_id, score in await db.execute(
-            ratings_repo.shown_ratings(Rating.target_id, Rating.score).where(*where)):
-        scores.setdefault(album_id, []).append(score)
+    values = await ratings_repo.all_values(db)
+    for user_id, album_id, score in await db.execute(
+            ratings_repo.shown_ratings(Rating.user_id, Rating.target_id, Rating.score).where(*where)):
+        scores.setdefault(album_id, []).append(values.get((user_id, album_id), score))
     stmt = select(Album).where(Album.id.in_(scores))
     if genre:
         stmt = stmt.where(Album.id.in_(select(AlbumTag.album_id).join(Tag)

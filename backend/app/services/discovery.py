@@ -1,5 +1,5 @@
-"""Feeds the recommendations (2.7) with data about what this user actually listens to:
-genres of their artists, popular albums of those genres and similar artists."""
+"""Feeds the recommendations (2.7) with data about what this user likes:
+genres of their artists and similar artists."""
 
 import logging
 import math
@@ -10,13 +10,12 @@ from sqlalchemy import delete, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
-from app.core.names import is_collection, is_live
 from app.core.redis import get_redis
-from app.integrations import apple, deezer, lastfm, musicbrainz
-from app.models import AlbumArtist, AlbumTag, Artist, ArtistTag, Listen, Rating, SimilarArtist
+from app.integrations import apple, deezer, musicbrainz
+from app.models import AlbumArtist, AlbumTag, Artist, ArtistTag, FavouriteArtist, Rating, SimilarArtist
 from app.repositories import catalog as repo
 from app.repositories import ratings as ratings_repo
-from app.services import analytics, catalog, external, matching, popularity
+from app.services import analytics, catalog, external, matching
 
 log = logging.getLogger("discovery")
 COARSE = external.COARSE
@@ -107,18 +106,51 @@ async def load_genres(db: AsyncSession, limit: int = 15) -> int:
     return found
 
 
+async def refine_genres(db: AsyncSession, limit: int = 5) -> int:
+    """MusicBrainz often does not answer, and then an artist is left with a rough genre like "hip hop".
+    They are asked about again here, or subgenres would never reach the taste profile.
+    Picked and rated artists go first."""
+    votes = (select(AlbumArtist.artist_id, func.count(Rating.id).label("n"))
+             .join(Rating, (Rating.target_id == AlbumArtist.album_id) & (Rating.target_type == "album"))
+             .where(AlbumArtist.position == 0).group_by(AlbumArtist.artist_id)).subquery()
+    picked = exists().where(FavouriteArtist.artist_id == Artist.id)
+    rough = select(ArtistTag.artist_id).group_by(ArtistTag.artist_id).having(func.max(ArtistTag.weight) <= COARSE)
+    artists = list(await db.scalars(
+        select(Artist).outerjoin(votes, votes.c.artist_id == Artist.id).where(Artist.id.in_(rough))
+        .order_by(picked.desc(), func.coalesce(votes.c.n, 0).desc(), Artist.name)))
+    asked = found = 0
+    for artist in artists:
+        key = f"rough-genre:{artist.id}"
+        if asked == limit:
+            break
+        if await get_redis().exists(key):
+            continue
+        asked += 1
+        try:
+            tags = await genres_from_musicbrainz(artist.name)
+        except AppError as exc:
+            log.warning("subgenres of %s: %s", artist.name, exc.message)
+            await get_redis().set(key, 1, ex=600)  # the others have their turn first
+            continue
+        if tags:
+            await db.execute(delete(ArtistTag).where(ArtistTag.artist_id == artist.id))
+            await repo.set_tags(db, ArtistTag, "artist_id", artist.id, tags)
+            await db.commit()
+            found += 1
+        else:
+            await get_redis().set(key, 1, ex=7 * 86400)
+    if found:
+        await inherit_album_tags(db)
+    return found
+
+
 async def favourite_artists(db: AsyncSession, user_id: str) -> list[Artist]:
-    rows = await db.execute(
-        select(Artist, func.count()).join(Listen, Listen.artist_id == Artist.id)
-        .where(Listen.user_id == user_id, func.lower(Artist.name) != "various artists")
-        .group_by(Artist.id).order_by(func.count().desc(), Artist.name))
-    listened = [artist for artist, _ in rows.all()]
     picked = await repo.picked_artists(db, user_id)
-    weights = await analytics.favourite_weights(db, await ratings_repo.album_scores(db, user_id), {})
+    weights = await analytics.favourite_weights(db, await ratings_repo.album_scores(db, user_id))
     by_id = {a.id: a for a in await db.scalars(select(Artist).where(Artist.id.in_(weights)))}
     liked = [by_id[i] for i in sorted(weights, key=lambda i: (-(weights[i] or 0), by_id[i].name)) if weights[i]]
     hated = {i for i, weight in weights.items() if weight is None} - {a.id for a in picked}
-    return [a for a in in_turn(picked, listened, liked) if a.id not in hated]
+    return [a for a in in_turn(picked, liked) if a.id not in hated]
 
 
 def in_turn(*lists: list) -> list:
@@ -154,46 +186,10 @@ async def advise_favourites(db: AsyncSession, user_id: str) -> None:
     await db.commit()
 
 
-async def add_popular(db: AsyncSession, user_id: str) -> list[Artist]:
-    """The most popular albums of the person's genres by Last.fm: the main source of advice."""
-    if not lastfm.enabled():
-        return []
-    added: dict[str, Artist] = {}
-    for genre in await analytics.top_genres(db, user_id):
-        try:
-            top = await lastfm.tag_top_albums(genre)
-        except AppError as exc:
-            log.warning("popular in %s: %s", genre, exc.message)
-            continue
-        for item in top:
-            name, title = item["artist"]["name"], item["name"]
-            if title == "(null)" or is_live(title) or is_collection(title) or name.lower() == "various artists":
-                continue
-            if known := await repo.album_by_names(db, name, title):
-                await repo.advise(db, user_id, [known.id])
-                continue
-            album = await external.add_album(db, artist=name, title=title, cover_url=lastfm.cover(item))
-            await repo.advise(db, user_id, [album.id])
-            performer = (await repo.artists_of(db, [album.id]))[album.id][0]
-            added[performer.id] = performer
-            if album.title != title[:400]:  # it became an edition of an album with its own genres
-                continue
-            tags: dict[str, int] = {}
-            try:
-                tags = dict(catalog.clean_tags(await lastfm.album_top_tags(name, title)))
-                await popularity.measure(album, name)
-            except AppError as exc:
-                log.warning("%s - %s: %s", name, title, exc.message)
-            await db.execute(delete(AlbumTag).where(AlbumTag.album_id == album.id))
-            await repo.set_tags(db, AlbumTag, "album_id", album.id, list(({genre: 100} | tags).items()))
-            await db.commit()
-    return list(added.values())
-
-
 async def add_similar(db: AsyncSession, user_id: str) -> list[Artist]:
     """New artists close to the favourites; one album is added for each."""
-    listened = await favourite_artists(db, user_id)
-    known = {a.name.casefold() for a in listened}
+    favourites = await favourite_artists(db, user_id)
+    known = {a.name.casefold() for a in favourites}
     rated = await repo.artists_of(db, list(await ratings_repo.album_scores(db, user_id)))
     known |= {a.name.casefold() for names in rated.values() for a in names}  # the disliked ones too
     votes: Counter = Counter()
@@ -201,7 +197,7 @@ async def add_similar(db: AsyncSession, user_id: str) -> list[Artist]:
     near: dict[str, list[str]] = {}
     found: dict[str, dict] = {}
     own_ids: set[int] = set()  # Deezer may spell a favourite differently (Korn is "KoЯn" among related artists)
-    for place, artist in enumerate(listened[:TOP_ARTISTS]):
+    for place, artist in enumerate(favourites[:TOP_ARTISTS]):
         try:
             source = await matching.match(db, artist)
             if not source:
@@ -248,18 +244,13 @@ async def add_similar(db: AsyncSession, user_id: str) -> list[Artist]:
 async def refresh(db: AsyncSession, user_id: str) -> None:
     """New albums go first: until they arrive the user sees what other people imported."""
     await add_picked_albums(db, user_id)
-    popular = await add_popular(db, user_id)
     added = await add_similar(db, user_id)
     await advise_favourites(db, user_id)
-    listened = await favourite_artists(db, user_id)
-    queue = {a.id: a for a in [*listened[:TOP_ARTISTS], *added, *popular, *listened]}
+    favourites = await favourite_artists(db, user_id)
+    queue = {a.id: a for a in [*favourites[:TOP_ARTISTS], *added, *favourites]}
     for n, artist in enumerate(queue.values(), start=1):
         await tag_artist(db, artist)
         if n % 10 == 0:  # MusicBrainz is slow: show genres as they arrive
             await inherit_album_tags(db)
     await inherit_album_tags(db)
-    if not popular:  # the genres of a new listener have only become known now
-        popular = await add_popular(db, user_id)
-    log.info("recommendations for %s: %s popular artists, %s similar", user_id, len(popular), len(added))
-
-
+    log.info("recommendations for %s: %s similar artists", user_id, len(added))

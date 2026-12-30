@@ -2,14 +2,13 @@
 // На фронтенді — для демо без бекенду. На бекенді ці самі функції житимуть
 // у services/math_model.py; результати мають збігатися.
 
-import type { Album, Artist, Listen, Rating, TagWeight } from "@/api/types";
+import type { Album, Artist, Rating, TagWeight } from "@/api/types";
 
 export const MIN_VOTES = 5; // m — поріг довіри у формулі (2.1)
-export const LISTEN_WEIGHT = 0.5; // β — вага прослуховувань у формулі (2.2)
 const PICKED_ARTIST = 5; // вибраний артист важить як альбом з оцінкою 5
 const PICKED_GENRES = 0.5;
 const UNPOPULAR = 0.1;
-const NOT_MEASURED = 0.3; // популярність альбому, про який Last.fm ще не сказав
+const NOT_MEASURED = 0.3; // популярність альбому, якого ще ніхто не виміряв
 export const NEUTRAL = 2.5; // середина шкали
 /** C формули (2.7): альбом без голосів однодумців. Не середня по сайту, бо її зсувають інші люди. */
 export const USUAL = 3.5;
@@ -31,17 +30,8 @@ export function distribution(scores: number[]) {
 
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 
-/** (2.2) Особиста вага альбому: оцінка відносно середини шкали + прослуховування. */
-export function personalWeight(
-  score: number | undefined,
-  plays: number,
-  maxPlays: number,
-  beta = LISTEN_WEIGHT,
-) {
-  const ratingPart = score === undefined ? 0 : (score - NEUTRAL) / NEUTRAL;
-  const listenPart = maxPlays > 0 ? (beta * Math.log(1 + plays)) / Math.log(1 + maxPlays) : 0;
-  return ratingPart + listenPart;
-}
+/** (2.2) Особиста вага альбому: оцінка відносно середини шкали. */
+export const personalWeight = (score: number) => (score - NEUTRAL) / NEUTRAL;
 
 export type TasteVector = Record<string, number>;
 
@@ -52,17 +42,11 @@ function shares(tags: TagWeight[]) {
 }
 
 /** (2.3) Профіль смаку: сума особистих ваг альбомів, помножених на вагу жанрового тегу. */
-export function tasteVector(ratings: Rating[], listens: Listen[], albumsById: Map<string, Album>): TasteVector {
-  const maxPlays = Math.max(0, ...listens.map((l) => l.plays));
-  const scoreBy = new Map(ratings.map((r) => [r.albumId, r.score]));
-  const playsBy = new Map(listens.map((l) => [l.albumId, l.plays]));
-  const ids = new Set([...scoreBy.keys(), ...playsBy.keys()]);
+export function tasteVector(ratings: Rating[], albumsById: Map<string, Album>): TasteVector {
   const vec: TasteVector = {};
-  for (const id of ids) {
-    const album = albumsById.get(id);
-    if (!album) continue;
-    const q = personalWeight(scoreBy.get(id), playsBy.get(id) ?? 0, maxPlays);
-    for (const [tag, share] of shares(album.tags)) vec[tag] = (vec[tag] ?? 0) + q * share;
+  for (const { albumId, score } of ratings) {
+    const q = personalWeight(score);
+    for (const [tag, share] of shares(albumsById.get(albumId)?.tags ?? [])) vec[tag] = (vec[tag] ?? 0) + q * share;
   }
   return vec;
 }
@@ -89,7 +73,7 @@ export function diversity(vec: TasteVector) {
   return h / Math.log(pos.length);
 }
 
-/** (2.5) Мейнстримність: середня популярність альбомів (Last.fm або Deezer) у логарифмічній шкалі,
+/** (2.5) Мейнстримність: середня популярність альбомів (шанувальники на Deezer) у логарифмічній шкалі,
  *  нормована між найменш і найбільш популярним альбомом каталогу (0 — андеграунд, 1 — хіти). */
 export function mainstream(albumIds: string[], albumsById: Map<string, Album>, minListeners: number, maxListeners: number) {
   const lo = Math.log10(minListeners), hi = Math.log10(maxListeners);
@@ -153,8 +137,7 @@ export function popularity(listeners: number, minListeners: number, maxListeners
 }
 
 /** w формули (2.7): те, що людині сподобалося; багато низьких оцінок не роблять артиста улюбленим. */
-export const favoriteWeight = (scores: number[], plays: number[]) =>
-  scores.reduce((sum, s) => sum + Math.max(0, 2 * (s - NEUTRAL)), 0) + plays.reduce((sum, n) => sum + Math.log(1 + n), 0);
+export const favoriteWeight = (scores: number[]) => scores.reduce((sum, s) => sum + Math.max(0, 2 * (s - NEUTRAL)), 0);
 
 /** WR формули (2.7): формула (2.1), де голос важить стільки, наскільки смак його автора близький до смаку людини. */
 export function personalRating(votes: (readonly [similarity: number, score: number])[], globalAvg: number) {

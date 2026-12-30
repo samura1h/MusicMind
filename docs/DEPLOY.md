@@ -13,7 +13,6 @@ HTTPS-сертифікат сайт отримує й оновлює сам (Cad
 DOMAIN=music.example.com
 SECRET_KEY=            # python3 -c "import secrets; print(secrets.token_urlsafe(48))"
 POSTGRES_PASSWORD=     # ще один випадковий рядок, лише літери й цифри
-LASTFM_API_KEY=
 MB_USER_AGENT=MusicMind/1.0 (ваша адреса)
 ```
 

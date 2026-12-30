@@ -9,7 +9,7 @@ import { HeartButton } from "@/components/HeartButton";
 import { OnlineResults } from "@/components/OnlineResults";
 import { Avatar, EmptyState, Input, Segmented } from "@/components/ui";
 import { PageHeader } from "@/components/AppShell";
-import { compact, count } from "@/lib/format";
+import { count } from "@/lib/format";
 
 type Tab = "albums" | "artists" | "users";
 
@@ -21,7 +21,6 @@ export function ArtistGrid({ artists }: { artists: Artist[] }) {
           <Link to={`/artist/${a.id}`} className="group block">
             <ArtistPhoto artist={a} className="text-4xl" />
             <span className="mt-3 block truncate text-center font-medium group-hover:text-accent">{a.name}</span>
-            {a.lastfmListeners > 0 && <span className="num block text-center text-sm text-ink-3">{compact(a.lastfmListeners)} слухачів</span>}
           </Link>
           {/* квадратна рамка розміром з фото, щоб сердечко стояло на його краю */}
           <div className="pointer-events-none absolute inset-x-0 top-0 aspect-square"><HeartButton artist={a} className="pointer-events-auto absolute bottom-[4%] right-[4%]" /></div>

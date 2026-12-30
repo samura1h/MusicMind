@@ -4,7 +4,7 @@ import type { Album, TagWeight } from "@/api/types";
 // Порядок важливий: «rap metal» — метал, «hardcore hip hop» — хіп-хоп, «pop rock» — рок, «dream pop» — інді
 const FAMILIES: [string, RegExp][] = [
   ["Метал", /metal|thrash|grind|gorenoise/],
-  ["Хіп-хоп", /hip.?hop|gangsta|g-funk|jazz rap|conscious|^rap$|^trap$|grime|drill/],
+  ["Хіп-хоп", /hip.?hop|gangsta|g-funk|jazz rap|conscious|boom bap|\brap$|^trap$|grime|drill/],
   ["Інді", /indie|shoegaze|dream pop|jangle|lo-fi/],
   ["Панк", /punk|hardcore|emo|screamo/],
   ["Рок", /rock|rapcore|grunge|britpop|^alternative$|glam|new wave/],
@@ -32,6 +32,29 @@ export function genreFamily({ tags }: { tags: TagWeight[] }): string {
     if (family !== OTHER) weights.set(family, (weights.get(family) ?? 0) + weight);
   }
   return [...weights].sort((a, b) => b[1] - a[1])[0]?.[0] ?? OTHER;
+}
+
+/** Жанри з першого вибору після реєстрації (backend/app/services/genres.py) і їхні групи; «Українська» — не група. */
+const CHOICES: Record<string, string> = {
+  rock: "Рок", pop: "Поп", hiphop: "Хіп-хоп", metal: "Метал", indie: "Інді", electronic: "Електронна", jazz: "Джаз", rnb: "R&B і соул",
+  punk: "Панк", classical: "Класична", folk: "Фолк", blues: "Блюз", reggae: "Реггі", country: "Кантрі", kpop: "K-pop",
+};
+export const MAIN_GENRES = Object.values(CHOICES);
+export const chosenFamilies = (keys: string[]) => keys.flatMap((k) => CHOICES[k] ?? []);
+
+/** Ті самі ваги, але за групами: як і в genreFamily, теги однієї групи додаються. */
+export function familyTags(tags: TagWeight[]): TagWeight[] {
+  const weights = new Map<string, number>();
+  for (const { tag, weight } of tags) weights.set(familyOf(tag), (weights.get(familyOf(tag)) ?? 0) + weight);
+  weights.delete(OTHER);
+  return [...weights].map(([tag, weight]) => ({ tag, weight }));
+}
+
+/** Осі графіка: спершу те, що в людини вже є, а вільні місця займають `rest` з нулем. */
+export function axes(values: Record<string, number>, rest: string[], size = 8): [string, number][] {
+  const own = Object.entries(values).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, size);
+  const free = [...new Set(rest)].filter((x) => !own.some(([tag]) => tag === x)).slice(0, size - own.length);
+  return [...own, ...free.map((x): [string, number] => [x, 0])];
 }
 
 /** Помітний жанр альбому. Найвагоміший рахуємо завжди: у щойно доданих альбомів вага лише приблизна. */

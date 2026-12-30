@@ -12,12 +12,11 @@ export interface Artist {
   beginYear?: number;
   tags: TagWeight[];
   similar: { artistId: ID; match: number }[];
-  lastfmListeners: number;
 }
 
 export interface TagWeight {
   tag: string;
-  weight: number; // 0–100, як у album.getTopTags Last.fm
+  weight: number; // 0–100
 }
 
 export interface Track {
@@ -39,7 +38,7 @@ export interface Album {
   tags: TagWeight[];
   trackCount: number; // самі пісні приходять з деталями альбому
   editions: Edition[]; // приховані видання цього ж альбому
-  /** Слухачі на Last.fm або, без його ключа, шанувальники на Deezer; 0 — не виміряно. */
+  /** Шанувальники на Deezer; 0 — не виміряно. */
   listeners: number;
 }
 
@@ -65,11 +64,9 @@ export interface User {
   joined: string;
   hue: number; // колір аватара-заглушки
   avatarUrl?: string | null;
-  lastfmUsername?: string;
   top?: { albums: ID[]; songs: Song[] }; // вибрані вручну для картки
   favorites: ID[]; // альбоми з сердечком, найновіші перші
   blocked?: boolean;
-  connected?: boolean; // connected Last.fm; sent to signed-in users only
 }
 
 export interface Rating {
@@ -119,13 +116,10 @@ export interface AlbumDetails {
 
 export interface Notification {
   id: ID;
-  kind: "rating" | "reply" | "release" | "round";
+  kind: "follow" | "round";
   date: string;
   read: boolean;
   actor: { username: string; displayName: string } | null;
-  album: { id: ID; title: string; coverUrl: string | null; artist: string } | null;
-  score: number | null;
-  text: string | null;
 }
 
 export interface MusicList {
@@ -135,12 +129,6 @@ export interface MusicList {
   description?: string;
   ranked: boolean;
   items: { albumId: ID; note?: string }[];
-}
-
-export interface Listen {
-  userId: ID;
-  albumId: ID;
-  plays: number;
 }
 
 export interface Report {
@@ -162,23 +150,15 @@ export interface AlbumStats {
   distribution: number[]; // 10 кошиків: 0.5, 1.0 … 5.0
 }
 
-export interface Integration {
-  enabled: boolean;
-  connected?: boolean;
-  username?: string;
-  lastSync?: string | null;
-}
-
 /** Відповідь GET /api/v1/snapshot. */
 export interface Snapshot {
-  me: (User & { email: string; birthDate: string | null }) | null;
+  me: (User & { email: string; birthDate: string | null; genres: string[] }) | null;
   albums: Album[];
   artists: Artist[];
   users: User[];
   ratings: Rating[];
   reviews: ReviewMark[];
   lists: MusicList[];
-  listens: Listen[];
   reports: Report[];
   following: ID[];
   /** personal — дібраний за жанрами людини; інакше спільний, його бачать гості. */
@@ -189,5 +169,4 @@ export interface Snapshot {
   favouriteArtists: ID[];
   /** Альбоми, знайдені саме для мене: радимо лише з них. Порожньо, доки пошуку ще не було. */
   advised: ID[];
-  integrations: { lastfm: Integration };
 }

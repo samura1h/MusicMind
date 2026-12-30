@@ -1,14 +1,11 @@
-"""MusicBrainz, Last.fm, Deezer and Apple are replaced with recorded-style responses: no network."""
+"""MusicBrainz, Deezer and Apple are replaced with recorded-style responses: no network."""
 
-from datetime import UTC, datetime
 
 import httpx
 import respx
-from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.core.db import Session
-from app.models import Artist, Listen
 from app.services import discovery
 from tests.conftest import sign_up
 
@@ -54,12 +51,6 @@ async def test_musicbrainz_down(client):
     assert route.call_count == 4  # 1 request + 3 retries
 
 
-async def test_lastfm_without_key(client):
-    user = await sign_up(client, "anna")
-    response = await client.post(f"{API}/integrations/lastfm", json={"username": "anna"}, headers=user["headers"])
-    assert response.status_code == 503 and response.json()["error"]["code"] == "lastfm_disabled"
-
-
 @respx.mock
 async def test_country_chart_and_album_import(client):
     respx.get(url__startswith="https://rss.marketingtools.apple.com/api/v2/ua/").respond(json={"feed": {"results": [
@@ -81,13 +72,9 @@ async def test_country_chart_and_album_import(client):
 
 
 @respx.mock
-async def test_recommendations_follow_what_the_user_listens_to(client, album, jobs):
+async def test_recommendations_follow_what_the_user_likes(client, album, jobs):
     user = await sign_up(client, "anna")
-    async with Session() as db:
-        artist = await db.scalar(select(Artist).where(Artist.name == "Slowdive"))
-        db.add(Listen(user_id=user["id"], artist_id=artist.id, album_id=album, track_title="Alison",
-                      played_at=datetime.now(UTC), source="lastfm"))
-        await db.commit()
+    await client.put(f"{API}/ratings", json={"target_id": album, "score": 5}, headers=user["headers"])
     respx.get(f"{MB}/artist").respond(json={"artists": [{"score": 100, "tags": [{"name": "shoegaze", "count": 5}]}]})
     deezer = "https://api.deezer.com"
     respx.get(f"{deezer}/search/artist").respond(json={"data": [{"id": 1, "name": "Slowdive"}]})
@@ -99,7 +86,7 @@ async def test_recommendations_follow_what_the_user_listens_to(client, album, jo
     async with Session() as db:
         await discovery.refresh(db, user["id"])
     items = (await client.get(f"{API}/recommendations", headers=user["headers"])).json()["items"]
-    assert [(x["artist"], x["title"]) for x in items] == [("Ride", "Nowhere")]  # not the heard Souvlaki
+    assert [(x["artist"], x["title"]) for x in items] == [("Ride", "Nowhere")]  # not the rated Souvlaki
     assert items[0]["genre"] > 0.9 and items[0]["sim"] > 0.8
 
 

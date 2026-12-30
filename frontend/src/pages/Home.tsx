@@ -1,14 +1,14 @@
 import { Link } from "react-router-dom";
-import { FriendsActivity } from "@/components/FriendsActivity";
+import { InviteFriend } from "@/components/InviteFriend";
 import { albumsById, artistOf, useDb, usersById } from "@/api/db";
 import { AlbumCard } from "@/components/cards";
 import { DailyAlbum } from "@/components/DailyAlbum";
-import { RateRound } from "@/components/RateRound";
+import { ChooseGenres, RateRound } from "@/components/RateRound";
 import { Backdrop } from "@/components/Backdrop";
 import { useMyCovers } from "@/components/CoverFan";
 import { Cover } from "@/components/Cover";
 import { Avatar, ScoreBadge, Section, TextLink } from "@/components/ui";
-import { count, date } from "@/lib/format";
+import { date } from "@/lib/format";
 
 function greeting() {
   const h = new Date().getHours();
@@ -21,8 +21,6 @@ function greeting() {
 export default function Home() {
   const db = useDb();
   const [glow] = useMyCovers();
-  const rated = new Set(db.ratingsOf(db.me.id).map((r) => r.albumId));
-  const toRate = db.listensOf(db.me.id).filter((l) => !rated.has(l.albumId));
   const recs = db.recommendations(db.me.id).slice(0, 6);
   const feed = db.feed(db.me.id);
   const trending = db.chart({}).slice(0, 6);
@@ -32,13 +30,11 @@ export default function Home() {
       {glow && <Backdrop key={glow.id} album={glow} page />}
       <h1 className="text-3xl font-semibold md:text-5xl md:leading-[1.05]">{greeting()}, {db.me.displayName}</h1>
       <p className="mt-2 text-ink-2">
-        {db.listensOf(db.me.id).length === 0 ? "Що більше альбомів ви оціните, то точніші будуть поради."
-          : <>У вашій історії {count(toRate.length, ["альбом", "альбоми", "альбомів"])} без оцінки.{" "}
-            {toRate.length > 0 && "Почнімо з того, що ви слухали найчастіше."}</>}
+        {db.tasteKnown ? "Що більше альбомів ви оціните, то точніші будуть поради." : "Почніть із жанрів, які вам подобаються."}
       </p>
 
       <div className="mt-8 grid grid-cols-1 gap-10 lg:grid-cols-[1fr_340px]">
-        <div className="min-w-0">
+        {!db.tasteKnown ? <div className="min-w-0"><ChooseGenres /></div> : <div className="min-w-0">
           <RateRound />
           <DailyAlbum />
 
@@ -58,13 +54,11 @@ export default function Home() {
               ))}
             </div>
           </Section>
-        </div>
+        </div>}
 
         <aside aria-labelledby="feed-title">
-          <h2 id="feed-title" className="mb-4 text-xl font-semibold">Що слухають друзі</h2>
-          <FriendsActivity />
-          {feed.length > 0 && <h3 className="mb-3 mt-8 font-semibold">Оцінки друзів</h3>}
-          {feed.length > 0 && (
+          <h2 id="feed-title" className="mb-4 text-xl font-semibold">Оцінки друзів</h2>
+          {feed.length > 0 ? (
             <ol className="divide-y divide-line rounded-[var(--radius-md)] border border-line bg-surface">
               {feed.map((item, i) => {
                 const user = usersById.get(item.userId)!;
@@ -86,7 +80,10 @@ export default function Home() {
                 );
               })}
             </ol>
+          ) : (
+            <p className="text-sm text-ink-2">Підпишіться на друга, і тут з'являться його оцінки й рецензії.</p>
           )}
+          {db.signedIn && <div className="mt-6"><InviteFriend /></div>}
         </aside>
       </div>
     </div>

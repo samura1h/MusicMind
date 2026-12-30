@@ -92,6 +92,30 @@ test("після реєстрації вибираємо жанр і викон�
   await expect(page.getByRole("button", { name: "Прибрати: Radiohead" })).toBeVisible();
 });
 
+test("профіль за основними жанрами, а оцінка в чарті та сама, що на шкалі", async ({ page }) => {
+  await register(page, `e2e_two_${stamp}`);
+  let loveless = "";
+  await page.route("**/api/v1/snapshot", async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    const album = data.albums.find((a: { title: string }) => a.title === "Loveless");
+    loveless = album.id;
+    if (data.me) data.me.genres = ["pop", "hiphop"];
+    data.ratings = [{ id: "r", userId: data.me?.id, albumId: album.id, score: 5, value: 4.7, date: "2026-12-29" }];
+    await route.fulfill({ response, json: data });
+  });
+  await page.goto("/me/taste");
+  const radar = page.getByRole("region", { name: "Жанровий профіль" }).getByRole("img", { name: /^Профіль смаку/ });
+  await expect(radar).toHaveCount(1);
+  await expect(radar).toHaveAttribute("aria-label", /: Інді 100, Поп \d+,.*Хіп-хоп 0/); // вибрані жанри є завжди
+  await page.goto("/charts?tab=local");
+  const first = page.getByRole("list", { name: "Перша трійка" }).getByRole("listitem").first();
+  await expect(first.locator(`a[href="/album/${loveless}"]`).first()).toBeVisible();
+  await expect(first.getByText("4,7", { exact: true })).toHaveCount(2); // плитка на обкладинці та власна шкала
+  await expect(first.getByText("5,0", { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/середня/)).toHaveCount(0);
+});
+
 test("сайт і сервер радять людині те саме й у тому самому порядку", async ({ page }) => {
   for (const name of ["sofia", "marta"]) {
     await page.context().clearCookies();
@@ -163,7 +187,7 @@ test("сердечко додає виконавця до улюблених і 
   await expect(page.getByText("Slowdive: додано до улюблених")).toBeVisible();
   await expect(heart).toHaveAttribute("aria-pressed", "true");
   await page.goto("/settings");
-  await page.getByRole("region", { name: "Улюблені виконавці" }).getByRole("link", { name: /Slowdive/ }).click();
+  await page.getByRole("region", { name: "Оцінені виконавці" }).getByRole("link", { name: /Slowdive/ }).click();
   await page.getByRole("button", { name: "В улюблених" }).click();
   await expect(page.getByRole("button", { name: "Додати до улюблених" })).toBeVisible();
   await page.goto("/settings");
@@ -174,7 +198,7 @@ test("аватарка: завантажити, побачити в профіл
   const name = `e2e_photo_${stamp}`;
   await register(page, name);
   await page.goto("/settings");
-  await expect(page.getByText("Last.fm", { exact: true }).and(page.getByRole("heading"))).toHaveCount(0);
+  await expect(page.getByText("Last.fm")).toHaveCount(0);
   await page.getByLabel("Фото профілю").setInputFiles("public/icon-512.png");
   await expect(page.getByText("Фото оновлено")).toBeVisible();
   await page.goto(`/u/${name}`);
@@ -251,34 +275,14 @@ test("гість не може оцінити", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("друзі з Last.fm та їхній останній трек (відповіді API підмінені)", async ({ page }) => {
-  const following: string[] = [];
-  await page.route("**/api/v1/auth/refresh", (r) => r.fulfill({ json: { access_token: "fake" } }));
-  await page.route("**/api/v1/snapshot", async (route) => {
-    const headers = { ...route.request().headers() };
-    delete headers.authorization;
-    const response = await route.fetch({ headers });
-    const data = await response.json();
-    const person = (id: string, displayName: string, connected: boolean) =>
-      ({ id, username: id, displayName, role: "user", joined: "2026-01-01", hue: 200, favorites: [], connected });
-    data.me = { ...person("me", "Я", true), email: "me@example.com" };
-    data.users = [...data.users, data.me, person("real", "Справжній друг", true), person("demo", "Без Last.fm", false)];
-    data.following = following;
-    await route.fulfill({ response, json: data });
-  });
-  await page.route("**/api/v1/users/real/follow", (r) => { following.push("real"); return r.fulfill({ status: 204 }); });
-  await page.route("**/api/v1/activity/friends", (r) => r.fulfill({ json: [{
-    userId: "real", track: "Alison", artist: "Slowdive", album: null, albumId: null, coverUrl: null,
-    playedAt: new Date(Date.now() - 20 * 60_000).toISOString(),
-  }] }));
+test("гості бачать порожню стрічку друзів, а посилання на друга копіює лише учасник", async ({ page }) => {
   await page.goto("/");
-  const panel = page.getByRole("complementary", { name: "Що слухають друзі" });
-  await expect(panel.getByRole("button", { name: /^Стежити за/ })).toHaveCount(1);
-  await expect(panel.getByText("Без Last.fm")).toHaveCount(0);
+  const panel = page.getByRole("complementary", { name: "Оцінки друзів" });
+  await expect(panel.getByText("Підпишіться на друга")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Запросити друга" })).toHaveCount(0);
+  await pretend(page, () => "me");
+  await page.reload();
   await expect(panel.getByRole("button", { name: "Запросити друга" })).toBeVisible();
-  await panel.getByRole("button", { name: "Стежити за Справжній друг" }).click();
-  await expect(panel.getByText("Alison")).toBeVisible();
-  await expect(panel.getByText("20 хв тому")).toBeVisible();
 });
 
 /** Вхід і знімок підмінені: справжні дані каталогу, вигаданий користувач. */
@@ -294,77 +298,6 @@ async function pretend(page: Page, id: () => string) {
     await route.fulfill({ response, json: data });
   });
 }
-
-test("статистика: час, графіки, списки й порожній період", async ({ page }) => {
-  await pretend(page, () => "me");
-  const hour = 3_600_000;
-  const top = { plays: 12, ms: hour };
-  await page.route("**/api/v1/analytics/me/listening?*", (route) => {
-    const query = new URL(route.request().url()).searchParams;
-    const period = query.get("period");
-    const now = new Date();
-    const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((x) => String(x).padStart(2, "0")).join("-");
-    const full = period !== "week";
-    return route.fulfill({ json: {
-      period, date: query.get("day") ?? today, since: new Date(Date.now() - 5 * 24 * hour).toISOString().slice(0, 10), totalMs: query.get("day") ? 1.25 * hour : full ? 26.5 * hour : 0, plays: full ? 412 : 0, estimated: full ? 9 : 0,
-      tracks: 190, artists: 57, albums: 71, activeDays: 21, avgMsPerDay: hour,
-      timeline: { unit: "day", points: Array.from({ length: 30 }, (_, i) => ({ date: new Date(Date.UTC(2026, 10, 25 + i)).toISOString().slice(0, 10), plays: i, ms: (i % 7) * 0.4 * hour })) },
-      hours: Array.from({ length: 24 }, (_, i) => (i > 7 ? i * hour / 10 : 0)), weekdays: [1, 2, 3, 2, 5, 6, 4].map((x) => x * hour),
-      topTracks: [{ ...top, title: "Black", artist: "Pearl Jam", artistId: "a", albumId: null }],
-      topArtists: [{ ...top, id: "a", name: "Pearl Jam" }], topAlbums: [{ ...top, id: "x", title: "Ten", artist: "Pearl Jam" }],
-      genres: [{ tag: "grunge", ms: 3 * hour }, { tag: "metal", ms: hour }],
-      recent: [[0, "Black"], [1, "Black"], [2, "Alive"], [60, "Black"]].map(([hours, title]) => ({
-        title, artist: "Pearl Jam", artistId: "a", albumId: null,
-        playedAt: new Date(new Date().setHours(12, 0, 0, 0) - Number(hours) * hour).toISOString() })),
-    } });
-  });
-  await page.route("**/api/v1/analytics/me/streak?*", (r) => r.fulfill({ json: { current: 3, longest: 12, today: false,
-    days: Array.from({ length: 365 }, (_, i) => ({ date: new Date(Date.UTC(2025, 11, 26 + i)).toISOString().slice(0, 10), plays: i % 3 ? i % 20 : 0 })) } }));
-  await page.goto("/me/stats");
-  await expect(page.getByRole("heading", { name: "3 дні поспіль з музикою" })).toBeVisible();
-  await expect(page.getByText("Найдовша серія: 12 днів")).toBeVisible();
-  await expect(page.getByRole("img", { name: /^Календар року/ })).toBeVisible();
-  // Спершу один день: з часом, без графіка за днями
-  await expect(page.getByText(/^Сьогодні, /)).toBeVisible();
-  await expect(page.getByText("26 год 30 хв", { exact: true })).toBeVisible();
-  await expect(page.getByRole("region", { name: "У які дні тижня" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Наступний день" })).toBeDisabled();
-  await page.getByRole("button", { name: "Попередній день" }).click();
-  await expect(page.getByText(/^Вчора, /)).toBeVisible();
-  await expect(page.getByText("1 год 15 хв", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Наступний день" }).click();
-  await expect(page.getByText(/^Сьогодні, /)).toBeVisible();
-  await page.getByRole("tab", { name: "30 днів" }).click();
-  await expect(page.getByText("412", { exact: true })).toBeVisible();
-  await expect(page.getByText(/^1\s590 хв$/)).toHaveCount(0); // загального часу не показуємо: історія неповна
-  // Історія коротша за період: про це сказано
-  await expect(page.getByRole("region", { name: /Це не весь період/ })).toBeVisible();
-  const days = page.getByRole("region", { name: "Скільки ви слухали щодня" });
-  await expect(days.locator(".recharts-bar-rectangle")).toHaveCount(25); // дні без музики стовпчика не мають
-  await days.locator(".recharts-bar-rectangle").nth(5).hover();
-  await expect(days.getByText("2 год 24 хв").first()).toBeVisible();
-  await days.getByText("Показати таблицею").click();
-  await expect(days.getByRole("row")).toHaveCount(31);
-  const recent = page.getByRole("region", { name: "Останні прослуховування" });
-  await expect(recent.getByRole("region", { name: "Сьогодні" }).getByRole("listitem")).toHaveText([/Black2 рази/, /Alive/]);
-  await expect(recent.getByRole("listitem")).toHaveCount(3);
-  // Таблиця однієї картки не розтягує сусідню
-  const hours = page.getByRole("region", { name: "О котрій годині слухаєте" });
-  const week = page.getByRole("region", { name: "У які дні тижня" });
-  const before = (await week.boundingBox())!.height;
-  await hours.getByText("Показати таблицею").click();
-  await expect(hours.getByRole("row")).toHaveCount(25);
-  await expect(week.getByRole("row")).toHaveCount(0);
-  expect((await week.boundingBox())!.height).toBe(before);
-  await week.getByText("Показати таблицею").click();
-  await expect(week.getByRole("row")).toHaveCount(8);
-  await expect(page.getByRole("region", { name: "Жанри за часом" }).getByText("75%")).toBeVisible();
-  await page.setViewportSize({ width: 390, height: 844 });
-  // Графік підлаштовується під нову ширину не миттєво
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await page.getByRole("tab", { name: "7 днів" }).click();
-  await expect(page.getByText("За цей період прослуховувань немає")).toBeVisible();
-});
 
 test("«Хочу послухати» не переходить до іншого акаунта", async ({ page }) => {
   let user = "first";
@@ -393,7 +326,13 @@ test("10 альбомів з піснями, а потім екран «Це в�
     data.me = { id: "me", username: "me", displayName: "me", email: "me@example.com", role: "user", joined: "2026-01-01", hue: 200, favorites: [] };
     data.users.push(data.me);
     heard = data.albums.slice(0, 12).map((a: { id: string }) => a.id);
-    data.listens = heard.map((albumId, i) => ({ userId: "me", albumId, plays: 50 - i }));
+    // Поради в цьому ж порядку: один жанр на всіх, різні артисти, популярність спадає
+    const tags = [{ tag: "мій жанр", weight: 100 }];
+    data.artists.forEach((a: { similar: unknown[] }) => { a.similar = []; });
+    data.albums.slice(0, 12).forEach((a: object, i: number) => Object.assign(a, { artistId: data.artists[i].id, tags, listeners: 10 ** (14 - i) }));
+    data.artists[12].tags = tags;
+    data.favouriteArtists = [data.artists[12].id];
+    data.advised = heard;
     for (const a of data.albums) a.trackCount = 2;
     const mine = [...scores].map(([id, score]) => ({ id: `r-${id}`, target: id, score }));
     data.ratings = mine.filter((r) => heard.includes(r.target)).map((r) => ({ id: r.id, userId: "me", albumId: r.target, score: r.score, value: 4.25, date: "2026-12-24" }));
@@ -532,7 +471,6 @@ test("топ 5: вибір, порядок і збереження картки 
   await page.route("https://covers.test/*", (r) => r.request().url().endsWith("gone") ? r.fulfill({ status: 404 }) : r.fulfill({
     contentType: "image/svg+xml", headers: { "access-control-allow-origin": "*" },
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><rect width="60" height="60" fill="#2f6fb0"/></svg>' }));
-  await page.route("**/api/v1/analytics/me/listening?*", (r) => r.fulfill({ json: { topTracks: [{ title: "Alison", artist: "Slowdive" }] } }));
   await page.route("**/api/v1/search/online?*", (r) => r.fulfill({ json: { artists: [], songs, albums: [] } }));
   await page.route("**/api/v1/users/me/top", (route) => {
     saved = route.request().postDataJSON();
@@ -553,7 +491,7 @@ test("топ 5: вибір, порядок і збереження картки 
     await albums.getByPlaceholder("Назва альбому або виконавець").fill(title);
     await albums.getByRole("button", { name: `Додати: ${title}` }).first().click();
   }
-  await tracks.getByRole("button", { name: "Slowdive Alison" }).click(); // підказка з прослуханого
+  await tracks.getByPlaceholder("Назва пісні або виконавець").fill("slowdive");
   await tracks.getByRole("button", { name: "Додати: Пісня 2" }).click();
   await tracks.getByPlaceholder("Назва пісні або виконавець").fill("пісня");
   await tracks.getByRole("button", { name: "Додати: Пісня 1" }).click();
@@ -585,6 +523,7 @@ test("телефон: «Мій смак» пояснює, чому аналіз�
   await expect(page.getByRole("slider", { name: "Альбом загалом" })).toHaveAttribute("aria-valuenow", "5");
   await nav.getByRole("link", { name: "Мій смак" }).click();
   await expect(page.getByRole("heading", { name: "Жанровий профіль" })).toBeVisible();
+  await expect(page.getByRole("img", { name: /^Профіль смаку/ })).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "Індекси смаку" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   await context.close();

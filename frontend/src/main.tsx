@@ -36,7 +36,6 @@ const router = createBrowserRouter([
       { path: "/u/:username", element: page(() => import("@/pages/Profile")) },
       { path: "/list/:id", element: <ListPage /> },
       { path: "/me/taste", element: page(() => import("@/pages/Taste")) },
-      { path: "/me/stats", element: page(() => import("@/pages/Stats")) },
       { path: "/me/artists", element: page(() => import("@/pages/FavouriteArtists")) },
       { path: "/me/year", element: page(() => import("@/pages/Year")) },
       { path: "/me/notifications", element: page(() => import("@/pages/Notifications")) },

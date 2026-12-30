@@ -8,7 +8,7 @@ import { AlbumCard } from "@/components/cards";
 import { PhotoPicker } from "@/components/PhotoPicker";
 import { ArtistPhoto } from "@/components/ArtistPhoto";
 import { HeartButton } from "@/components/HeartButton";
-import { compact, count } from "@/lib/format";
+import { count } from "@/lib/format";
 import { useApp } from "@/store/app";
 import NotFound from "./NotFound";
 
@@ -56,7 +56,6 @@ export default function ArtistPage() {
         {artist.beginYear && <> · з <span className="num">{artist.beginYear}</span></>}
       </p>
       <h1 className="mt-1 text-4xl font-semibold md:text-6xl md:leading-[1.02]">{artist.name}</h1>
-      {artist.lastfmListeners > 0 && <p className="num mt-3 text-ink-2">{compact(artist.lastfmListeners)} слухачів на Last.fm</p>}
       <ul className="mt-4 flex flex-wrap gap-2" aria-label="Жанри">
         {artist.tags.map((t) => (
           <li key={t.tag}><Link to={`/charts?genre=${encodeURIComponent(t.tag)}`} className="inline-flex h-8 items-center rounded-full bg-ink/10 px-3 text-sm text-ink hover:bg-ink/20">{t.tag}</Link></li>

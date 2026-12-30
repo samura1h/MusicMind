@@ -81,7 +81,7 @@ async def test_music_found_for_others_is_not_advised(client):
     async with Session() as db:
         rock = await db.scalar(select(Tag.id).where(Tag.name == "rock"))
         db.add_all(AlbumTag(album_id=a, tag_id=rock, weight=100) for a in more["folk"])
-        await db.execute(update(Album).where(Album.id.in_(more["folk"])).values(lastfm_listeners=10**6))
+        await db.execute(update(Album).where(Album.id.in_(more["folk"])).values(deezer_fans=10**6))
         await repo.advise(db, stranger["id"], more["folk"])
         await db.commit()
     await rate(client, stranger, {more["folk"][0]: 0.5})

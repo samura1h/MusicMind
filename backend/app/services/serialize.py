@@ -32,8 +32,7 @@ def album(a: Album, artists: list[Artist], tags: list[dict], track_count: int = 
 
 def artist(a: Artist, tags: list[dict], similar: list[dict]) -> dict:
     return {"id": a.id, "mbid": a.mbid, "name": a.name, "country": a.country, "type": a.type,
-            "imageUrl": a.image_url or None, "beginYear": a.begin_year, "tags": tags, "similar": similar,
-            "lastfmListeners": a.lastfm_listeners}
+            "imageUrl": a.image_url or None, "beginYear": a.begin_year, "tags": tags, "similar": similar}
 
 
 def user(u: User, favorites: list[str] | None = None) -> dict:
@@ -46,7 +45,8 @@ def user(u: User, favorites: list[str] | None = None) -> dict:
 
 def me(u: User, favorites: list[str] | None = None) -> dict:
     """The person's own profile, with what nobody else may see."""
-    return user(u, favorites) | {"email": u.email, "birthDate": u.birth_date.isoformat() if u.birth_date else None}
+    return user(u, favorites) | {"email": u.email, "genres": u.genres,
+                                 "birthDate": u.birth_date.isoformat() if u.birth_date else None}
 
 
 def rating(r) -> dict:

@@ -11,11 +11,9 @@ from app.models import (
     Album,
     Artist,
     Avatar,
-    ExternalAccount,
     FavouriteAlbum,
     FavouriteArtist,
     Follow,
-    Listen,
     Rating,
     Review,
     User,
@@ -112,13 +110,16 @@ async def put_top(data: TopIn, user: Writer, db: DB):
 
 @router.put("/users/me/artists")
 async def put_artists(data: ArtistsIn, user: Writer, db: DB):
-    """Favourite artists: the start of recommendations for people without ratings and listening history."""
-    if any(x.genre and x.genre not in genres.GENRES for x in data.artists):
+    """Favourite artists: the start of recommendations for people without ratings."""
+    asked = {x.genre for x in data.artists if x.genre} | set(data.genres or [])
+    if not asked <= genres.GENRES.keys():
         raise not_found("Такого жанру немає")
     own = {x.id for x in data.artists if x.id}
     if set(await db.scalars(select(Artist.id).where(Artist.id.in_(own)))) != own:
         raise not_found("Виконавця не знайдено")
     ids = list(dict.fromkeys([x.id or await genres.to_catalogue(db, x.deezer, x.genre) for x in data.artists]))
+    if data.genres is not None:
+        user.genres = list(dict.fromkeys(data.genres))
     before = [a.id for a in await catalog_repo.picked_artists(db, user.id)]
     if ids != before:
         await db.execute(delete(FavouriteArtist).where(FavouriteArtist.user_id == user.id))
@@ -127,6 +128,7 @@ async def put_artists(data: ArtistsIn, user: Writer, db: DB):
         await db.commit()
         if ids:
             await queue.enqueue("refresh_recommendations", user.id)
+    await db.commit()
     return {"artists": ids}
 
 
@@ -192,6 +194,7 @@ async def follow(username: str, me: Writer, db: DB):
     if other.id == me.id:
         raise AppError(422, "self_follow", "Не можна підписатися на себе")
     await db.merge(Follow(follower_id=me.id, followee_id=other.id))
+    await notify.followed(db, me, other.id)
     await db.commit()
 
 
@@ -201,24 +204,6 @@ async def unfollow(username: str, me: Writer, db: DB):
     if row:
         await db.delete(row)
         await db.commit()
-
-
-@router.get("/activity/friends")
-async def friends_activity(me: CurrentUser, db: DB):
-    """The latest play of every followed user with a connected Last.fm, newest first."""
-    latest = (select(Listen).join(Follow, Follow.followee_id == Listen.user_id)
-              .join(ExternalAccount, (ExternalAccount.user_id == Listen.user_id)
-                    & (ExternalAccount.provider == Listen.source))
-              .where(Follow.follower_id == me.id)
-              .distinct(Listen.user_id).order_by(Listen.user_id, Listen.played_at.desc())).subquery()
-    rows = await db.execute(
-        select(latest.c.user_id, latest.c.track_title, latest.c.played_at, latest.c.album_id, Artist.name,
-               Album.title, Album.cover_url)
-        .join(Artist, Artist.id == latest.c.artist_id).outerjoin(Album, Album.id == latest.c.album_id)
-        .order_by(latest.c.played_at.desc()))
-    return [{"userId": user_id, "track": track, "playedAt": played_at.isoformat(), "albumId": album_id,
-             "artist": artist, "album": album, "coverUrl": cover}
-            for user_id, track, played_at, album_id, artist, album, cover in rows]
 
 
 @router.get("/feed")

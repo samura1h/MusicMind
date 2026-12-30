@@ -5,7 +5,7 @@ from pathlib import Path
 TEST_DB = "postgresql+asyncpg://musicmind:musicmind@127.0.0.1:55432/musicmind_test"
 os.environ.update(
     DATABASE_URL=os.environ.get("TEST_DATABASE_URL", TEST_DB), SECRET_KEY="test-secret-key-0123456789-abcdefgh",
-    LASTFM_API_KEY="", FRONTEND_URL="http://test",
+    FRONTEND_URL="http://test",
 )
 
 import pytest  # noqa: E402

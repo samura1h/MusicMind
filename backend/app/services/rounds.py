@@ -7,19 +7,18 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Listen, Notification, User, new_id
-from app.repositories import ratings as ratings_repo
+from app.models import Notification, User, new_id
+from app.repositories import catalog as catalog_repo
 from app.services import analytics
 
 HOURS = 4
 
 
 async def _has_albums(db: AsyncSession, user_id: str) -> bool:
-    """The same choice as on the page: the listening history, or the recommendations when there is none."""
-    heard = set(await db.scalars(select(Listen.album_id).where(
-        Listen.user_id == user_id, Listen.album_id.is_not(None)).distinct()))
-    if heard:
-        return bool(heard - set(await ratings_repo.album_scores(db, user_id)))
+    """The same choice as on the page: the recommendations."""
+    # the main page advises nothing until the person has told what they like
+    if not (await db.get(User, user_id)).genres and not await catalog_repo.picked_artists(db, user_id):
+        return False
     return bool(await analytics.recommendations(db, user_id, limit=1))
 
 

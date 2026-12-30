@@ -11,6 +11,11 @@ def test_family_of_a_genre(tag, family):
     assert family_of(tag) == family
 
 
+@pytest.mark.parametrize("tag", ["pop rap", "boom bap", "cloud rap", "trap"])
+def test_rap_is_hip_hop(tag):
+    assert family_of(tag) == "Хіп-хоп"
+
+
 def test_heaviest_family_wins():
     assert main_family([("pop", 100), ("nu metal", 60), ("heavy metal", 60), ("seattle", 100)]) == "Метал"
     assert main_family([]) is None

@@ -5,7 +5,7 @@ from sqlalchemy import func, select, update
 
 from app.core.deps import DB, Moderator
 from app.core.errors import AppError, forbidden, not_found
-from app.integrations import deezer, lastfm
+from app.integrations import deezer
 from app.models import (
     Album,
     ApiRequestLog,
@@ -157,6 +157,6 @@ async def api_health(mod: Moderator, db: DB):
     ).where(log.created_at >= since).group_by(log.provider))
     data = {p: {"requests": n, "p50": None if p50 is None else round(p50), "cache": hits / n, "errors": err / n}
             for p, n, p50, hits, err in rows}
-    enabled = {"musicbrainz": True, "lastfm": lastfm.enabled()}
+    names = ("musicbrainz", "deezer", "apple")
     empty = {"requests": 0, "p50": None, "cache": None, "errors": None}
-    return [{"provider": name, "enabled": on, **data.get(name, empty)} for name, on in enabled.items()]
+    return [{"provider": name, **data.get(name, empty)} for name in names]

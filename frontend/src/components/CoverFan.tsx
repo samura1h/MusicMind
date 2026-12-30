@@ -42,12 +42,9 @@ export function CoverFan({ albums, max = 3, className }: { albums: Album[]; max?
 /** Альбоми, що задають настрій сторінок: найвище оцінені мною, а для гостя — верх чарту. */
 export function useMyCovers(): Album[] {
   const db = useDb();
-  const plays = new Map(db.listensOf(db.me.id).map((l) => [l.albumId, l.plays]));
   const mine = db.ratingsOf(db.me.id)
     .slice()
-    .sort((a, b) => b.score - a.score || (plays.get(b.albumId) ?? 0) - (plays.get(a.albumId) ?? 0))
+    .sort((a, b) => b.score - a.score)
     .flatMap((r) => db.albums.filter((a) => a.id === r.albumId));
-  const heard = [...plays].sort((a, b) => b[1] - a[1]).flatMap(([id]) => db.albums.filter((a) => a.id === id));
-  const known = [...new Set([...mine, ...heard])];
-  return (known.length ? known : db.chart({}).map((r) => r.album)).filter((a) => a.coverUrl).slice(0, 5);
+  return (mine.length ? mine : db.chart({}).map((r) => r.album)).filter((a) => a.coverUrl).slice(0, 5);
 }

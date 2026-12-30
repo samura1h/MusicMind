@@ -146,7 +146,7 @@ export default function SettingsPage() {
             </form>
           </Group>
 
-          <Group id="artists" title="Улюблені виконавці" desc="За ними добираємо поради, жанри в пошуку й альбом дня."
+          <Group id="artists" title="Оцінені виконавці" desc="За ними добираємо поради, жанри в пошуку й альбом дня."
             action={artists.length > 0 && <Link to="/me/artists" className="pressable inline-flex h-8 items-center rounded-[var(--radius-sm)] border border-line bg-raised px-3 text-sm hover:border-line-strong hover:bg-overlay">Змінити вибір</Link>}>
             {artists.length ? (
               <ul className="grid grid-cols-4 gap-4 sm:grid-cols-8">
@@ -189,7 +189,7 @@ export default function SettingsPage() {
             </dl>
           </Group>
 
-          <Group id="delete" title="Видалити акаунт" desc="Разом з акаунтом зникнуть ваші оцінки, рецензії, списки й історія прослуховувань. Повернути їх не можна.">
+          <Group id="delete" title="Видалити акаунт" desc="Разом з акаунтом зникнуть ваші оцінки, рецензії та списки. Повернути їх не можна.">
             <DeleteAccount />
           </Group>
         </div>

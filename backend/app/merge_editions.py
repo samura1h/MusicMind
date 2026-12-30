@@ -65,7 +65,7 @@ async def run(apply: bool) -> None:
             return
         await db.commit()
         await ratings_repo.refresh_album_stats(db)
-        for user_id in await editions.listeners(db, mains):
+        for user_id in await editions.raters(db, mains):
             await analytics.recompute_profile(db, user_id)
         log.info("\ndone")
 

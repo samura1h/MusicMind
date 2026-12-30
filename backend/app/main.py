@@ -12,7 +12,7 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 
 logging.basicConfig(level=logging.INFO)
-# httpx logs full URLs at INFO level, and Last.fm takes its API key in the query string
+# httpx logs full URLs at INFO level, which would put search queries of people into the logs
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 app = FastAPI(title="MusicMind API", version="1.0.0")

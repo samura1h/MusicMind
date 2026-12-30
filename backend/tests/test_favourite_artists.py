@@ -1,13 +1,12 @@
 """Artists picked after the registration start the recommendations of a person without any history."""
 
-from datetime import UTC, datetime
 
 import pytest
 import respx
 from sqlalchemy import func, select
 
 from app.core.db import Session
-from app.models import Album, AlbumArtist, AlbumTag, Artist, ArtistTag, FavouriteArtist, Listen, SimilarArtist, Tag
+from app.models import Album, AlbumArtist, AlbumTag, Artist, ArtistTag, FavouriteArtist, Rating, SimilarArtist, Tag
 from app.services import discovery, editions, genres
 from app.services import math_model as mm
 from tests.conftest import sign_up
@@ -38,6 +37,22 @@ async def catalogue() -> dict[str, str]:
         return ids
 
 
+async def test_chosen_genres_are_kept(client):
+    ids, me = await catalogue(), await sign_up(client, "anna")
+
+    async def save(genres, status=200):
+        body = pick(ids["ABBA"]) | ({} if genres is None else {"genres": genres})
+        assert (await client.put(f"{API}/users/me/artists", json=body, headers=me["headers"])).status_code == status
+        data = (await client.get(f"{API}/snapshot", headers=me["headers"])).json()
+        assert all("genres" not in u for u in data["users"])  # nobody else sees them
+        return data["me"]["genres"]
+
+    assert await save(["pop", "hiphop", "pop"]) == ["pop", "hiphop"]
+    assert await save(None) == ["pop", "hiphop"]
+    assert await save(["polka"], 404) == ["pop", "hiphop"]
+    assert await save(["rock"]) == ["rock"]  # the same artists, other genres
+
+
 async def test_choice_gives_recommendations(client, jobs):
     ids, me = await catalogue(), await sign_up(client, "anna")
 
@@ -51,7 +66,7 @@ async def test_choice_gives_recommendations(client, jobs):
     assert await advised() == {"Slowdive", "Ride", "Mogwai"}
     profile = (await client.get(f"{API}/analytics/me/profile", headers=me["headers"])).json()
     assert profile["topTags"] == [["shoegaze", 0.5]]  # the picked artist is on the genre chart
-    assert profile["vector"] == {}  # people are compared by ratings and plays only
+    assert profile["vector"] == {}  # people are compared by ratings only
     await client.put(f"{API}/users/me/artists", json=pick(ids["Slowdive"]), headers=me["headers"])
     assert len(jobs) == 1  # nothing changed
     await client.put(f"{API}/users/me/artists", json={"artists": []}, headers=me["headers"])
@@ -71,13 +86,13 @@ async def test_choice_is_checked_and_private(client):
     assert mine["favouriteArtists"] == order and theirs["favouriteArtists"] == []
 
 
-async def test_choice_and_history_take_turns_and_survive_a_merge(client):
+async def test_choice_and_ratings_take_turns_and_survive_a_merge(client):
     ids, me = await catalogue(), await sign_up(client, "anna")
     async with Session() as db:
         db.add_all([FavouriteArtist(user_id=me["id"], artist_id=ids[n], position=i)
                     for i, n in enumerate(("Ride", "ABBA"))])
-        db.add(Listen(user_id=me["id"], artist_id=ids["Mogwai"], track_title="x", source="lastfm",
-                      played_at=datetime(2026, 12, 1, tzinfo=UTC)))
+        album = await db.scalar(select(AlbumArtist.album_id).where(AlbumArtist.artist_id == ids["Mogwai"]))
+        db.add(Rating(user_id=me["id"], target_id=album, target_type="album", score=5))
         await db.commit()
         assert [a.name for a in await discovery.favourite_artists(db, me["id"])] == ["Ride", "Mogwai", "ABBA"]
         for old, left in (("Ride", {"Slowdive", "ABBA"}), ("ABBA", {"Slowdive"})):  # the second one is already picked

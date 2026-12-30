@@ -12,7 +12,8 @@ import { Recommendations } from "@/components/Recommendations";
 import { BestRated, LifeMusic } from "@/components/LifeMusic";
 import { TasteFacts } from "@/components/TasteFacts";
 import { Avatar, Button, EmptyState, Select, useToast } from "@/components/ui";
-import { count, decimal, num, percent } from "@/lib/format";
+import { axes, MAIN_GENRES } from "@/lib/genreFamily";
+import { count, decimal, percent } from "@/lib/format";
 
 const GENRES = 8; // стільки рядків видно до «Показати всі жанри»
 
@@ -40,9 +41,8 @@ export default function TastePage() {
   const [cmp, setCmp] = useState("");
   const [allGenres, setAllGenres] = useState(false);
   const cmpUser = others.find((u) => u.id === cmp);
-  const cmpTaste = cmpUser ? db.taste(cmpUser.id) : null;
 
-  if (t.ratingsCount === 0 && t.totalPlays === 0) {
+  if (t.ratingsCount === 0) {
     return (
       <div>
         <PageHeader title="Мій смак" />
@@ -86,7 +86,6 @@ export default function TastePage() {
         {g2 && <> і <span className="text-ink">{g2[0]}</span></>}. Смак {diversityWord(t.diversity)}.</>
           : "Жанрів у профілі ще немає: оцініть ще кілька альбомів, і вони з'являться."}{" "}
         Профіль рахується з {count(t.ratingsCount, ["оцінки", "оцінок", "оцінок"])}
-        {t.totalPlays > 0 && <> і {num(t.totalPlays)} прослуховувань</>}
         {db.favouriteArtists.length > 0 && " та вибраних вами виконавців"}.
       </PageHeader>
 
@@ -98,7 +97,7 @@ export default function TastePage() {
             <h2 id="radar" className="text-lg font-semibold">Жанровий профіль</h2>
             <Select id="cmp" label="Порівняти з" value={cmp} onChange={setCmp} options={[{ value: "", label: "Без порівняння" }, ...others.map((u) => ({ value: u.id, label: `Порівняти з: ${u.displayName}` }))]} />
           </div>
-          <TasteRadar tags={t.topTags} compareTags={cmpTaste?.vector} compareName={cmpUser?.displayName} />
+          <TasteRadar tags={axes(db.familyTaste(db.me.id), [...db.ownFamilies(), ...MAIN_GENRES])} compareTags={cmpUser && db.familyTaste(cmpUser.id)} compareName={cmpUser?.displayName} />
           <div className="flex gap-5 text-sm text-ink-2">
             <span className="inline-flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-accent" />Ви</span>
             {cmpUser && <span className="inline-flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-series-2" />{cmpUser.displayName}</span>}
@@ -144,15 +143,9 @@ export default function TastePage() {
           <h2 id="dec" className="mb-5 text-lg font-semibold">Десятиліття</h2>
           <BarList rows={t.decades.map(([d, n]) => ({ label: `${d}-ті`, value: n }))} accentFirst={false} />
         </section>
-        {t.artistPlays.length > 0 && (
-          <section aria-labelledby="plays" className="rounded-[var(--radius-lg)] border border-line bg-surface p-5">
-            <h2 id="plays" className="mb-5 text-lg font-semibold">Кого слухаєте найбільше</h2>
-            <BarList wide rows={t.artistPlays.map(([name, n]) => ({ label: name, value: n }))} />
-          </section>
-        )}
         </div>
         <div className="flex flex-col gap-6">
-          {t.ratingsCount > 0 && <BestRated />}
+          <BestRated />
           <LifeMusic />
         </div>
       </div>

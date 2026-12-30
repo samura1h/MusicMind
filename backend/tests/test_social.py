@@ -1,4 +1,4 @@
-"""Replies, notifications, album of the day, rating history, year summary and streak."""
+"""Replies, notifications, album of the day, rating history and year summary."""
 
 from datetime import UTC, datetime, timedelta
 
@@ -6,11 +6,10 @@ import respx
 from sqlalchemy import select, update
 
 from app.core.db import Session
-from app.models import Album, AlbumArtist, AlbumTag, Artist, ArtistTag, Listen, Rating, Role, Tag
+from app.models import Album, AlbumArtist, AlbumTag, Artist, ArtistTag, Rating, Role, Tag, User
 from app.repositories import ratings as ratings_repo
-from app.services import daily, listening, releases, rounds
+from app.services import daily, releases, rounds
 from tests.conftest import sign_up
-from tests.test_listening import add
 
 API = "/api/v1"
 NOW = datetime(2026, 12, 24, 12, tzinfo=UTC)
@@ -22,7 +21,7 @@ async def rate(client, who, album, score):
     assert answer.status_code == 200, answer.text
 
 
-async def test_replies_reports_and_notifications(client, album):
+async def test_replies_and_reports(client, album):
     anna, boris, mod = await sign_up(client, "anna"), await sign_up(client, "boris"), await sign_up(
         client, "marta", Role.moderator)
     await rate(client, anna, album, 5)
@@ -32,14 +31,9 @@ async def test_replies_reports_and_notifications(client, album):
     assert (await client.post(url, json={"body": "Так"})).status_code == 401
     assert (await client.post(url, json={"body": "   "}, headers=boris["headers"])).status_code == 422
     reply = (await client.post(url, json={"body": "Згоден"}, headers=boris["headers"])).json()
-    await client.post(url, json={"body": "Дякую"}, headers=anna["headers"])  # own replies are not news
+    await client.post(url, json={"body": "Дякую"}, headers=anna["headers"])
 
-    news = (await client.get(f"{API}/notifications", headers=anna["headers"])).json()
-    assert news["unread"] == 1
-    assert (news["items"][0]["kind"], news["items"][0]["text"]) == ("reply", "Згоден")
-    assert news["items"][0]["album"]["artist"] == "Slowdive"
-    await client.post(f"{API}/notifications/read", headers=anna["headers"])
-    assert (await client.get(f"{API}/notifications", headers=anna["headers"])).json()["unread"] == 0
+    assert (await client.get(f"{API}/notifications", headers=anna["headers"])).json() == {"unread": 0, "items": []}
 
     one = f"{API}/replies/{reply['id']}"
     assert (await client.delete(one, headers=anna["headers"])).status_code == 403
@@ -54,17 +48,42 @@ async def test_replies_reports_and_notifications(client, album):
     assert (await client.get(f"{API}/users/anna/reviews")).json()[0]["body"].startswith("Слухаю")
 
 
-async def test_friend_rates_my_favourite_album(client, album):
-    anna, boris, clara = [await sign_up(client, n) for n in ("anna", "boris", "clara")]
-    for who in (anna, clara):
-        await client.post(f"{API}/users/boris/follow", headers=who["headers"])
+async def test_ratings_of_friends_are_not_told(client, album):
+    anna, boris = await sign_up(client, "anna"), await sign_up(client, "boris")
+    await client.post(f"{API}/users/boris/follow", headers=anna["headers"])
     await rate(client, anna, album, 5)
-    await rate(client, clara, album, 3)  # not a favourite
     await rate(client, boris, album, 4)
-    await rate(client, boris, album, 2)  # a changed mind is not told twice
     news = (await client.get(f"{API}/notifications", headers=anna["headers"])).json()
-    assert [(n["kind"], n["actor"]["username"], n["score"]) for n in news["items"]] == [("rating", "boris", 2)]
-    assert (await client.get(f"{API}/notifications", headers=clara["headers"])).json()["items"] == []
+    assert news == {"unread": 0, "items": []}
+
+
+async def test_new_follower_is_told_once(client):
+    anna, boris = await sign_up(client, "anna"), await sign_up(client, "boris")
+    url = f"{API}/users/anna/follow"
+    for call in (client.post, client.post, client.delete, client.post):
+        assert (await call(url, headers=boris["headers"])).status_code == 204
+    news = (await client.get(f"{API}/notifications", headers=anna["headers"])).json()
+    assert news["unread"] == 1
+    assert [(n["kind"], n["actor"]["username"]) for n in news["items"]] == [("follow", "boris")]
+    assert (await client.get(f"{API}/notifications", headers=boris["headers"])).json()["items"] == []
+
+
+async def test_no_round_until_genres_are_chosen(client, album):
+    me, other = await sign_up(client, "anna"), await sign_up(client, "boris")
+    async with Session() as db:
+        db.add_all([artist := Artist(name="Ride"), item := Album(title="Nowhere")])
+        await db.flush()
+        tag = await db.scalar(select(Tag).where(Tag.name == "shoegaze"))
+        db.add_all([AlbumArtist(album_id=item.id, artist_id=artist.id),
+                    AlbumTag(album_id=item.id, tag_id=tag.id, weight=100)])
+        await db.commit()
+    for who in (me, other):
+        await rate(client, who, album, 5)  # advice is possible, but only one of them has chosen genres
+    async with Session() as db:
+        (await db.get(User, me["id"])).genres = ["indie"]
+        await db.commit()
+        assert await rounds.announce(db) == 1
+    assert (await client.get(f"{API}/notifications", headers=other["headers"])).json()["items"] == []
 
 
 async def test_rating_history(client, album):
@@ -152,27 +171,13 @@ async def test_everybody_gets_an_album_of_their_genres(client):
     assert (await of("rocker"))["albumId"] in albums["pop"]
 
 
-async def test_streak(client, album):
-    me = await sign_up(client, "anna")
-    await add(me["id"], album, *[(f"T{n}", NOW - timedelta(days=n), 1000, "lastfm") for n in (1, 2, 5, 6, 7, 8)])
-    async with Session() as db:
-        s = await listening.streak(db, me["id"], "UTC", NOW)
-        assert (s["current"], s["longest"], s["today"]) == (2, 4, False)
-        assert len(s["days"]) == 365 and s["days"][-1] == {"date": "2026-12-24", "plays": 0}
-        assert (await listening.streak(db, me["id"], "UTC", NOW + timedelta(days=1)))["current"] == 0
-    assert (await client.get(f"{API}/analytics/me/streak", headers=me["headers"])).status_code == 200
-
-
 async def test_year_summary(client, album):
     me = await sign_up(client, "anna")
     empty = (await client.get(f"{API}/analytics/me/year?year=2001", headers=me["headers"])).json()
     assert (empty["albums"], empty["artists"], empty["genres"], empty["avgScore"]) == ([], [], [], 0)
     await rate(client, me, album, 4.5)
-    year = datetime.now(UTC).year
-    await add(me["id"], album, ("Alison", datetime(year, 1, 5, tzinfo=UTC), 1000, "lastfm"),
-              ("Old", datetime(year - 1, 1, 5, tzinfo=UTC), 1000, "lastfm"))
     s = (await client.get(f"{API}/analytics/me/year", headers=me["headers"])).json()
-    assert (s["ratings"], s["avgScore"], s["plays"]) == (1, 4.5, 1)
+    assert (s["ratings"], s["avgScore"]) == (1, 4.5)
     assert s["albums"][0]["title"] == "Souvlaki" and s["artists"][0]["name"] == "Slowdive"
     assert s["genres"] == [{"tag": "shoegaze", "share": 1.0}]
 
@@ -197,19 +202,22 @@ async def test_new_releases_of_favourite_artists(client, album):
             await releases.check(db, NOW.date())
         assert set(await db.scalars(select(Album.title))) == {"Souvlaki", "Souvlaki (Deluxe)", "New One", "Old One"}
     news = (await client.get(f"{API}/notifications", headers=me["headers"])).json()
-    assert [(n["kind"], n["album"]["title"]) for n in news["items"]] == [("release", "New One")]
+    assert news["items"] == []  # the album is in the catalogue, nobody is told
 
 
 async def test_new_round_of_albums_to_rate(client, album):
     anna, _ = await sign_up(client, "anna"), await sign_up(client, "newcomer")  # nothing to offer to the second one
     async with Session() as db:
         artist = await db.scalar(select(AlbumArtist.artist_id).where(AlbumArtist.album_id == album))
-        db.add(Listen(user_id=anna["id"], artist_id=artist, album_id=album, track_title="Alison", played_at=NOW,
-                      source="lastfm"))
+        tag = await db.scalar(select(Tag.id))
+        db.add(ArtistTag(artist_id=artist, tag_id=tag, weight=100))
         await db.commit()
+    body = {"artists": [{"id": artist}]}
+    assert (await client.put(f"{API}/users/me/artists", json=body, headers=anna["headers"])).status_code == 200
+    async with Session() as db:
         assert await rounds.announce(db) == 1
     news = (await client.get(f"{API}/notifications", headers=anna["headers"])).json()
-    assert news["unread"] == 1 and (news["items"][0]["kind"], news["items"][0]["album"]) == ("round", None)
+    assert news["unread"] == 1 and (news["items"][0]["kind"], news["items"][0]["actor"]) == ("round", None)
     await client.post(f"{API}/notifications/read", headers=anna["headers"])
     async with Session() as db:
         await rounds.announce(db)
@@ -217,4 +225,4 @@ async def test_new_round_of_albums_to_rate(client, album):
     assert (news["unread"], len(news["items"])) == (1, 1)  # the new one replaces the old one
     await rate(client, anna, album, 4)
     async with Session() as db:
-        assert await rounds.announce(db) == 0  # everything heard is rated
+        assert await rounds.announce(db) == 0  # everything offered is rated

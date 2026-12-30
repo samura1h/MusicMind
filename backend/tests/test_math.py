@@ -14,17 +14,16 @@ def test_weighted_rating_2_1():
 
 
 def test_personal_weight_2_2():
-    assert mm.personal_weight(3.75, 0, 0) == pytest.approx(0.5)
-    assert mm.personal_weight(1.0, 0, 0) < 0 == mm.personal_weight(2.5, 0, 0)
-    assert mm.personal_weight(None, 10, 10) == pytest.approx(0.5)
+    assert mm.personal_weight(3.75) == pytest.approx(0.5)
+    assert mm.personal_weight(1.0) < 0 == mm.personal_weight(2.5)
 
 
 def test_taste_vector_2_3():
-    vector = mm.taste_vector({"a": 5, "b": 3}, {}, {"a": [("rock", 100)], "b": [("rock", 50), ("pop", 100)]})
+    vector = mm.taste_vector({"a": 5, "b": 3}, {"a": [("rock", 100)], "b": [("rock", 50), ("pop", 100)]})
     assert vector == pytest.approx({"rock": 1 + 0.2 * 0.5, "pop": 0.2})
     # one rough genre weighs as much as a detailed list, and a 4 stays a liked album next to a 5
-    vector = mm.taste_vector({"a": 5, "b": 4, "c": 4}, {}, {"a": [("rock", 100), ("blues", 30)], "b": [("hip hop", 40)],
-                                                            "c": [("hip hop", 40)]})
+    vector = mm.taste_vector({"a": 5, "b": 4, "c": 4}, {"a": [("rock", 100), ("blues", 30)],
+                                                        "b": [("hip hop", 40)], "c": [("hip hop", 40)]})
     assert vector["hip hop"] == pytest.approx(1.2) and vector["hip hop"] > vector["rock"]
 
 
@@ -78,8 +77,8 @@ def test_album_score_2_8():
 
 
 def test_personal_parts_2_7():
-    # 2 * (4.5 - 2.5) + 0 + ln(1 + 3): the low score adds nothing
-    assert mm.favourite_weight([4.5, 1.0], [3, 0]) == pytest.approx(4 + log(4))
+    # 2 * (4.5 - 2.5): the low score adds nothing
+    assert mm.favourite_weight([4.5, 1.0]) == pytest.approx(4)
     # a stranger with another taste does not count: (1 * 2 + 5 * 3) / (1 + 5)
     assert mm.personal_rating([(1.0, 2.0), (0.0, 5.0)], 3.0) == pytest.approx(17 / 6)
     assert mm.personal_rating([(0.0, 5.0)], 3.0) == 3.0

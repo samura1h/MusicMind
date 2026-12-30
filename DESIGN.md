@@ -141,12 +141,11 @@
 | `Replies` | `components/Replies.tsx` | Відповіді під рецензією: згорнуті, завантажуються після натискання; своя — «Видалити», чужа — «Поскаржитися» |
 | `Editions`, `AlbumTools` | `components/Editions.tsx` | Згорнутий список інших видань альбому; для модератора «Об'єднати з…», «Роз'єднати», «Зробити альбомом дня» |
 | `RatingHistory` | `components/RatingHistory.tsx` | Попередні оцінки альбому з датами, лише коли думка змінилася |
-| `Streak` | `components/Streak.tsx` | Серія днів з музикою і календар року: один колір `series-2`, чотири рівні яскравості за квартилями, 26 тижнів на телефоні |
 | `YearCard` | `pages/Year.tsx`, `lib/yearCard.ts` | Картки підсумків року того ж розміру, що «Топ 5» |
 | `Waveform` | `components/Waveform.tsx` | Фірмова хвиля оцінок; `compact` — без підписів, для чартів |
 | `Cover` | `components/Cover.tsx` | Обкладинка з Cover Art Archive; поки її немає — абстрактна заглушка з кольорів альбому |
 | `AlbumCard`, `AlbumRow`, `ReviewCard` | `components/cards.tsx` | Картка для сітки, рядок для списків і чартів, рецензія з вподобанням і скаргою |
-| `TasteRadar`, `BarList`, `IndexMeter`, `Columns` | `components/charts.tsx` | Радар жанрів (Recharts), горизонтальні смуги, шкала індексу 0–1, стовпчики часу прослуховування з підказкою й таблицею |
+| `TasteRadar`, `BarList`, `IndexMeter` | `components/charts.tsx` | Радар основних жанрів (Recharts), горизонтальні смуги, шкала індексу 0–1 |
 | `EmptyState`, `Skeleton`, `ToastProvider` | `components/ui.tsx` | Порожній стан з підказкою дії, завантаження, сповіщення |
 | `AppShell`, `PageHeader`, `Logo` | `components/AppShell.tsx` | Оболонка: бічна панель / нижня навігація, пошук у шапці, підвал з атрибуцією джерел |
 
@@ -166,7 +165,7 @@
 
 ## 9. Атрибуція джерел
 
-У підвалі кожної сторінки: «Метадані: MusicBrainz · обкладинки: Cover Art Archive · теги й статистика: Last.fm» з посиланнями. Це вимога умов Last.fm і добра практика для MusicBrainz.
+У підвалі кожної сторінки: «Метадані: MusicBrainz · обкладинки: Cover Art Archive · популярність і фото артистів: Deezer» з посиланнями.
 
 ## 10. Чого не робимо (і чому)
 

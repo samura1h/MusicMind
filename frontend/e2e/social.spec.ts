@@ -61,7 +61,7 @@ test("видання: об'єднати, знайти головний за ст
   await expect(page.getByRole("heading", { level: 1, name: extra.title })).toBeVisible();
 });
 
-test("відповідь на рецензію → сповіщення → скарга → модератор приховує", async ({ page, browser }) => {
+test("відповідь на рецензію → скарга → модератор приховує", async ({ page, browser }) => {
   await register(page, `e2e_author_${stamp}`);
   await openAlbum(page, "Dummy");
   await page.getByRole("slider", { name: "Альбом загалом" }).press("End");
@@ -84,10 +84,6 @@ test("відповідь на рецензію → сповіщення → ск
   await expect(review.getByRole("button", { name: "1 відповідь" })).toBeVisible();
 
   await page.reload();
-  await page.getByRole("link", { name: "Сповіщення, нових: 1" }).click();
-  await expect(page.getByRole("main").getByRole("listitem").filter({ hasText: answer })).toContainText("відповідь на вашу рецензію на Dummy");
-  await expect(page.getByRole("link", { name: "Сповіщення", exact: true })).toBeVisible(); // прочитано
-  await page.getByRole("main").getByRole("link", { name: "Dummy" }).click();
   const mine = page.getByRole("article").filter({ hasText: body });
   await mine.getByRole("button", { name: "1 відповідь" }).click();
   page.once("dialog", (d) => d.accept("образа"));
@@ -101,6 +97,25 @@ test("відповідь на рецензію → сповіщення → ск
   await expect(moderator.getByText("Відповідь приховано")).toBeVisible();
   await reader.reload();
   await expect(reader.getByRole("article").filter({ hasText: body }).getByRole("button", { name: "Відповісти" })).toBeVisible();
+});
+
+test("без вибраних жанрів головна нічого не радить, а про підписку приходить сповіщення", async ({ page, browser }) => {
+  const names = [`e2e_new_${stamp}`, `e2e_fan_${stamp}`];
+  const fan = await another(browser);
+  await register(page, names[0]);
+  await register(fan, names[1]);
+  const main = page.getByRole("main");
+  await expect(main.getByRole("button", { name: "Вибрати жанри й виконавців" })).toBeVisible();
+  await expect(main.locator('a[href^="/album/"]')).toHaveCount(0);
+  await expect(main.getByRole("heading", { name: /Радить MusicMind|Найвище оцінене|Альбом дня/ })).toHaveCount(0);
+  await fan.goto(`/u/${names[0]}`);
+  await fan.getByRole("button", { name: "Підписатися" }).click();
+  await expect(fan.getByRole("button", { name: "Ви підписані" })).toBeVisible();
+  await page.reload();
+  await page.getByRole("link", { name: "Сповіщення, нових: 1" }).click();
+  await expect(main.getByText(`${names[1]} · нова підписка на вас`)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Сповіщення", exact: true })).toBeVisible(); // прочитано
+  await fan.context().close();
 });
 
 test("історія оцінки: друга оцінка показує зміну", async ({ page }) => {
@@ -162,7 +177,7 @@ test("телефон 390 px: жодна сторінка не ширша за е
     return { album: data.albums[0].id, artist: data.artists[0].id, list: data.lists[0].id };
   });
   for (const path of ["/", "/search", "/search?q=a", "/charts", `/album/${album}`, `/artist/${artist}`, "/u/marta", "/u/sofia", "/compare/sofia",
-    `/list/${list}`, "/me/taste", "/me/stats", "/me/year", "/me/notifications", "/me/artists", "/settings", "/admin"]) {
+    `/list/${list}`, "/me/taste", "/me/year", "/me/notifications", "/me/artists", "/settings", "/admin"]) {
     await page.goto(path);
     await expect(page.locator("main h1, main p").first()).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: path }).toBeLessThanOrEqual(390);

@@ -13,7 +13,6 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://musicmind:musicmind@127.0.0.1:55432/musicmind"
     redis_url: str = "redis://127.0.0.1:6380/0"
     secret_key: str = "dev-only-secret-change-me-please-32b"
-    lastfm_api_key: str = ""
     frontend_url: str = "http://127.0.0.1:8080"
     mb_user_agent: str = "MusicMind/1.0 (your-email@example.com)"
     # letters with links for a new password; without a host the site cannot send them

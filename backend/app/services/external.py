@@ -1,4 +1,4 @@
-"""Catalogue entries created straight from Apple / Deezer / Last.fm data, without waiting for MusicBrainz."""
+"""Catalogue entries created straight from Apple / Deezer data, without waiting for MusicBrainz."""
 
 from datetime import UTC, datetime
 

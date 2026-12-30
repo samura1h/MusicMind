@@ -3,11 +3,10 @@
 from math import floor, log, log10, sqrt
 
 MIN_VOTES = 5
-LISTEN_WEIGHT = 0.5
 PICKED_ARTIST = 5.0  # a picked artist counts like an album rated 5
 PICKED_GENRES = 0.5
 UNPOPULAR = 0.1
-NOT_MEASURED = 0.3  # popularity of an album Last.fm has not told about
+NOT_MEASURED = 0.3  # popularity of an album nobody has measured yet
 NEUTRAL = 2.5  # the middle of the scale: such an album is neither liked nor disliked
 USUAL = 3.5  # C of (2.7): an album without votes of like-minded people; not the mean of the site, which others move
 REPEAT = 0.85  # each next advice for the same reason is worth less
@@ -42,13 +41,10 @@ def weighted_rating(avg: float, votes: int, global_avg: float, m: int = MIN_VOTE
     return votes / (votes + m) * avg + m / (votes + m) * global_avg
 
 
-def personal_weight(score: float | None, plays: int, max_plays: int,
-                    beta: float = LISTEN_WEIGHT) -> float:
-    """Formula (2.2): rating relative to the middle of the scale plus listening share.
+def personal_weight(score: float) -> float:
+    """Formula (2.2): rating relative to the middle of the scale.
     Not to the person's own mean: a 4 of somebody who rates high is still a liked album."""
-    rating_part = 0.0 if score is None else (score - NEUTRAL) / NEUTRAL
-    listen_part = beta * log(1 + plays) / log(1 + max_plays) if max_plays > 0 else 0.0
-    return rating_part + listen_part
+    return (score - NEUTRAL) / NEUTRAL
 
 
 def shares(tags: list[tuple[str, int]]) -> list[tuple[str, float]]:
@@ -57,13 +53,11 @@ def shares(tags: list[tuple[str, int]]) -> list[tuple[str, float]]:
     return [(tag, weight / top) for tag, weight in tags] if top > 0 else []
 
 
-def taste_vector(scores: dict[str, float], plays: dict[str, int],
-                 album_tags: dict[str, list[tuple[str, int]]]) -> dict[str, float]:
+def taste_vector(scores: dict[str, float], album_tags: dict[str, list[tuple[str, int]]]) -> dict[str, float]:
     """Formula (2.3): sum of personal weights times tag weights."""
-    max_plays = max(plays.values(), default=0)
     vector: dict[str, float] = {}
-    for album in scores.keys() | plays.keys():
-        q = personal_weight(scores.get(album), plays.get(album, 0), max_plays)
+    for album, score in scores.items():
+        q = personal_weight(score)
         for tag, share in shares(album_tags.get(album, [])):
             vector[tag] = vector.get(tag, 0.0) + q * share
     return vector
@@ -156,9 +150,9 @@ def artist_similarity(matches: dict[str, float], favourites: dict[str, float]) -
     return 1 - miss
 
 
-def favourite_weight(scores: list[float], plays: list[int]) -> float:
+def favourite_weight(scores: list[float]) -> float:
     """w of formula (2.7): what the person liked, so many low ratings do not make a favourite."""
-    return sum(max(0.0, 2 * (s - NEUTRAL)) for s in scores) + sum(log(1 + n) for n in plays)
+    return sum(max(0.0, 2 * (s - NEUTRAL)) for s in scores)
 
 
 def personal_rating(votes: list[tuple[float, float]], global_avg: float) -> float:

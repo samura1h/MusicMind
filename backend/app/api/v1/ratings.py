@@ -8,7 +8,7 @@ from app.core.errors import forbidden, not_found
 from app.models import Album, Rating, RatingHistory, Track, User
 from app.repositories import ratings as ratings_repo
 from app.schemas import RatingIn
-from app.services import editions, notify, serialize
+from app.services import editions, serialize
 from app.workers import queue
 
 router = APIRouter(tags=["ratings"])
@@ -44,8 +44,6 @@ async def put_rating(data: RatingIn, user: Writer, db: DB):
     if isinstance(subject, Track):
         await db.flush()
         await ratings_repo.rate_by_tracks(db, user.id, subject.album_id)
-    else:
-        await notify.friend_rated(db, user, subject.id)
     await db.commit()
     await db.refresh(rating)
     await after_rating(user.id)

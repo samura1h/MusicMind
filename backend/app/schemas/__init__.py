@@ -104,10 +104,6 @@ class ProfilePatch(BaseModel):
     birth_date: BirthDate | None = None  # an explicit null removes it
 
 
-class LastfmIn(BaseModel):
-    username: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_-]{1,30}$")
-
-
 class ReportDecision(BaseModel):
     status: Literal["resolved", "rejected"]
 
@@ -134,6 +130,7 @@ MAX_FAVOURITES = 30
 
 class ArtistsIn(BaseModel):
     artists: list[ArtistPick] = Field(max_length=MAX_FAVOURITES)
+    genres: list[Annotated[str, StringConstraints(max_length=20)]] | None = Field(None, max_length=20)
 
 
 class TopIn(BaseModel):

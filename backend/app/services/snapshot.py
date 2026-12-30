@@ -6,15 +6,12 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cache import unchanged
-from app.integrations import lastfm
 from app.models import (
     Album,
     AlbumTag,
     Artist,
     ArtistTag,
-    ExternalAccount,
     Follow,
-    Listen,
     ListItem,
     MusicList,
     Rating,
@@ -47,8 +44,6 @@ async def _shared(db: AsyncSession) -> tuple[str, list[dict], dict[str, list[str
     values = await ratings_repo.all_values(db)
     favorites = await repo.loved_albums(db)
     users = list(await db.scalars(select(User).order_by(User.created_at)))
-    listens = await db.execute(select(Listen.user_id, Listen.album_id, func.count())
-                               .where(Listen.album_id.is_not(None)).group_by(Listen.user_id, Listen.album_id))
 
     artists = list(await db.scalars(select(Artist)))
     big = {
@@ -57,7 +52,6 @@ async def _shared(db: AsyncSession) -> tuple[str, list[dict], dict[str, list[str
                    for a in albums if a.id in artists_by_album],
         "artists": [serialize.artist(a, artist_tags.get(a.id, []), similar.get(a.id, [])) for a in artists],
         "ratings": [serialize.rating(r) | {"value": values.get((r.user_id, r.target_id), r.score)} for r in ratings],
-        "listens": [{"userId": u, "albumId": a, "plays": n} for u, a, n in listens],
     }
     return (json.dumps(big, ensure_ascii=False, separators=(",", ":"))[1:-1],
             [serialize.user(u, favorites.get(u.id)) for u in users], favorites)
@@ -80,24 +74,17 @@ async def build(db: AsyncSession, me: User | None) -> str:
     for item in await db.scalars(select(ListItem).order_by(ListItem.position)):
         items.setdefault(item.list_id, []).append(item)
 
-    integrations = {"lastfm": {"enabled": lastfm.enabled()}}
     mine, following, reports, track_ratings = None, [], [], []
     picked: list[str] = []
     advised: list[str] = []
-    connected: set[str] = set()  # shown to signed-in users only
     if me:
         mine = serialize.me(me, favorites.get(me.id))
-        for account in await db.scalars(select(ExternalAccount).where(ExternalAccount.user_id == me.id)):
-            integrations[account.provider] |= {
-                "connected": True, "username": account.external_username,
-                "lastSync": account.last_sync_at.isoformat() if account.last_sync_at else None}
         following = list(await db.scalars(select(Follow.followee_id).where(Follow.follower_id == me.id)))
         track_ratings = [{"id": i, "trackId": t, "albumId": a, "score": score} for i, t, a, score in await db.execute(
             select(Rating.id, Rating.target_id, Track.album_id, Rating.score).join(Track, Track.id == Rating.target_id)
             .where(Rating.user_id == me.id, Rating.target_type == "track"))]
         picked = [a.id for a in await repo.picked_artists(db, me.id)]
         advised = sorted(await repo.advised_albums(db, me.id))
-        connected = set(await db.scalars(select(ExternalAccount.user_id)))
     if is_moderator(me):
         rows = await db.execute(
             select(Report, Review, ReviewReply, func.coalesce(Album.main_album_id, Album.id))
@@ -109,11 +96,10 @@ async def build(db: AsyncSession, me: User | None) -> str:
                    for r, review, reply, album_id in rows]
 
     own = {
-        "me": mine, "users": [u | {"connected": u["id"] in connected} for u in users],
+        "me": mine, "users": users,
         "reviews": [{"id": i, "userId": u, "albumId": a, "date": at.date().isoformat()} for i, u, a, at in reviews],
         "lists": [serialize.music_list(x, items.get(x.id, [])) for x in lists],
         "reports": reports, "following": following, "daily": await daily.current(db, me.id if me else None),
         "trackRatings": track_ratings, "favouriteArtists": picked, "advised": advised,
-        "integrations": integrations,
     }
     return f"{json.dumps(own, ensure_ascii=False, separators=(',', ':'))[:-1]},{shared}}}"
