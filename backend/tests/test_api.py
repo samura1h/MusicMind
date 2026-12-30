@@ -1,10 +1,8 @@
-from datetime import UTC, datetime
 
-from sqlalchemy import select
 
 from app.core.db import Session
 from app.core.rate_limiter import acquire_slot, hit
-from app.models import Artist, ExternalAccount, Listen, Role, User
+from app.models import Role, User
 from tests.conftest import make_client, sign_up
 
 API = "/api/v1"
@@ -92,15 +90,8 @@ async def test_moderation_and_blocking(client, album):
         assert (await client.get(f"{API}/admin/{path}", headers=mod["headers"])).status_code == 200
 
 
-async def test_lists_and_follows(client, album):
+async def test_follows(client, album):
     anna, bohdan = await sign_up(client, "anna"), await sign_up(client, "bohdan")
-    created = (await client.post(f"{API}/lists", json={"title": "Топ", "is_public": False},
-                                 headers=anna["headers"])).json()
-    url = f"{API}/lists/{created['id']}"
-    items = await client.put(f"{url}/items", json=[{"album_id": album}], headers=anna["headers"])
-    assert items.json()["items"] == [{"albumId": album, "note": None}]
-    assert (await client.get(url)).status_code == 404
-    assert (await client.delete(url, headers=bohdan["headers"])).status_code == 403
     assert (await client.post(f"{API}/users/anna/follow", headers=anna["headers"])).status_code == 422
     assert (await client.post(f"{API}/users/anna/follow", headers=bohdan["headers"])).status_code == 204
     await client.put(f"{API}/ratings", json={"target_id": album, "score": 5}, headers=anna["headers"])
@@ -135,34 +126,4 @@ async def test_rate_limiter():
     await acquire_slot("x", 5)
 
 
-async def test_friends_activity_shows_the_latest_real_play(client):
-    me, friend = await sign_up(client, "anna"), await sign_up(client, "boris")
-    async with Session() as db:
-        artist = Artist(name="Band")
-        db.add(artist)
-        await db.flush()
-        friend_id = await db.scalar(select(User.id).where(User.username == "boris"))
-        for track, hour, source in (("Old", 1, "spotify"), ("New", 2, "spotify"), ("Favourite", 3, "spotify_top"),
-                                    ("Manual", 4, "manual")):
-            db.add(Listen(user_id=friend_id, artist_id=artist.id, track_title=track, source=source,
-                          played_at=datetime(2026, 1, 1, hour, tzinfo=UTC)))
-        await db.commit()
-    assert (await client.get(f"{API}/activity/friends")).status_code == 401
-    assert (await client.get(f"{API}/activity/friends", headers=me["headers"])).json() == []
-    await client.post(f"{API}/users/boris/follow", headers=me["headers"])
-    # without a connected Spotify the friend is neither listed nor suggested
-    assert (await client.get(f"{API}/activity/friends", headers=me["headers"])).json() == []
-    async with Session() as db:
-        db.add(ExternalAccount(user_id=friend_id, provider="spotify", external_username="boris"))
-        await db.commit()
-
-    async def on_spotify(**kwargs) -> dict:
-        users = (await client.get(f"{API}/snapshot", **kwargs)).json()["users"]
-        return {u["username"]: u["spotify"] for u in users}
-
-    assert await on_spotify(headers=me["headers"]) == {"anna": False, "boris": True}
-    assert await on_spotify() == {"anna": False, "boris": False}
-    rows = (await client.get(f"{API}/activity/friends", headers=me["headers"])).json()
-    assert [(r["userId"], r["track"], r["artist"]) for r in rows] == [(friend_id, "New", "Band")]
-    assert friend
 

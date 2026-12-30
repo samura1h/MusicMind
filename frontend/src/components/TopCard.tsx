@@ -120,21 +120,12 @@ function Editor({ albums, songs, onClose }: { albums: Album[]; songs: Song[]; on
   const [albumIds, setAlbumIds] = useState(albums.map((a) => a.id));
   const [picked, setPicked] = useState(songs);
   const [busy, setBusy] = useState(false);
-  const [hints, setHints] = useState<string[]>([]);
 
-  useEffect(() => { // найчастіше прослухані пісні — готові підказки для пошуку
-    let active = true;
-    api<{ topTracks: { title: string; artist: string }[] }>("/analytics/me/listening?period=all").then(
-      (s) => { if (active) setHints(s.topTracks.slice(0, 6).map((t) => `${t.artist} ${t.title}`)); }, () => undefined);
-    return () => { active = false; };
-  }, []);
-
-  // Бал разом з піснями (2.8); за однакового балу вище те, що слухали частіше
+  // Бал разом з піснями (2.8)
   const best = useMemo(() => {
-    const plays = new Map(db.listensOf(db.me.id).map((l) => [l.albumId, l.plays]));
     return db.ratingsOf(db.me.id)
       .map((r) => ({ ...albumRow(albumsById.get(r.albumId)!), score: r.value ?? r.score }))
-      .sort((a, b) => b.score - a.score || (plays.get(b.key) ?? 0) - (plays.get(a.key) ?? 0));
+      .sort((a, b) => b.score - a.score);
   }, [db]);
   const addAlbum = async (row: Row, online: boolean) => {
     let id = row.key;
@@ -161,7 +152,7 @@ function Editor({ albums, songs, onClose }: { albums: Album[]; songs: Song[]; on
           find={(q) => db.search(q).albums.slice(0, 30).map(albumRow)}
           fromOnline={(r) => r.albums.map((a) => ({ key: a.id, title: a.title, artist: a.artist, coverUrl: a.coverUrl }))} onAdd={addAlbum} />
         <Picker id="songs" title="Пісні" full="Уже 5 пісень. Приберіть одну, щоб додати іншу." rows={picked.map(songRow)}
-          onOrder={(keys) => setPicked(keys.map((k) => picked.find((s) => s.id === k)!))} suggestions={[]} hints={hints} busy={busy}
+          onOrder={(keys) => setPicked(keys.map((k) => picked.find((s) => s.id === k)!))} suggestions={[]} busy={busy}
           find={() => []} fromOnline={(r) => r.songs.map(songRow)}
           onAdd={(r) => setPicked((s) => (s.some((x) => x.id === r.key) || s.length >= LIMIT ? s : [...s, { id: r.key, title: r.title, artist: r.artist, coverUrl: r.coverUrl }]))} />
       </div>
@@ -173,9 +164,9 @@ function Editor({ albums, songs, onClose }: { albums: Album[]; songs: Song[]; on
   );
 }
 
-function Picker({ id, title, full, rows, onOrder, onAdd, find, fromOnline, suggestions, hints = [], busy }: {
+function Picker({ id, title, full, rows, onOrder, onAdd, find, fromOnline, suggestions, busy }: {
   id: string; title: string; full: string; rows: Row[]; onOrder: (keys: string[]) => void; onAdd: (row: Row, online: boolean) => void;
-  find: (q: string) => Row[]; fromOnline: (r: Online) => Row[]; suggestions: Row[]; hints?: string[]; busy: boolean;
+  find: (q: string) => Row[]; fromOnline: (r: Online) => Row[]; suggestions: Row[]; busy: boolean;
 }) {
   const [q, setQ] = useState("");
   const [online, setOnline] = useState<{ q: string; rows: Row[]; failed?: boolean }>({ q: "", rows: [] });
@@ -224,11 +215,6 @@ function Picker({ id, title, full, rows, onOrder, onAdd, find, fromOnline, sugge
         <div className="mt-3">
           <label htmlFor={`find-${id}`} className="sr-only">Знайти: {title.toLowerCase()}</label>
           <Input id={`find-${id}`} value={q} maxLength={100} onChange={(e) => setQ(e.target.value)} placeholder={id === "songs" ? "Назва пісні або виконавець" : "Назва альбому або виконавець"} />
-          {term.length < 2 && hints.length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {hints.map((h) => <button type="button" key={h} onClick={() => setQ(h)} className="pressable max-w-full truncate rounded-full border border-line px-3 py-1.5 text-sm text-ink-2 hover:border-line-strong hover:text-ink">{h}</button>)}
-            </div>
-          )}
           {term.length < 2 && found.length > 0 && <p className="mt-3 text-sm text-ink-3">Ваші оцінені альбоми, бал разом з піснями</p>}
           <ul className="mt-2 max-h-80 overflow-y-auto overscroll-contain">
             {found.map(({ r, online: far }) => (

@@ -39,9 +39,9 @@ def to_pdf(name: str, stats: dict, profile: dict) -> bytes:
     pdf.ln(4)
     line(f"Оцінено альбомів: {len(stats['ratings'])}")
     line(f"Середня оцінка: {stats['avgScore']:.2f}".replace(".", ","))
-    line(f"Прослуховувань за рік: {stats['totalListens']}")
-    line(f"Різноманітність смаку (2.4): {profile['diversity']:.2f}".replace(".", ","))
-    line(f"Мейнстримність (2.5): {profile['mainstream']:.2f}".replace(".", ","))
+    line("Різноманітність смаку (2.4): " + f"{profile['diversity']:.2f}".replace(".", ","))
+    popular = profile["mainstream"]
+    line("Мейнстримність (2.5): " + ("ще немає даних" if popular is None else f"{popular:.2f}".replace(".", ",")))
     if profile["topTags"]:
         line("Улюблені жанри: " + ", ".join(tag for tag, _ in profile["topTags"][:5]))
     if profile["topArtists"]:
@@ -53,17 +53,4 @@ def to_pdf(name: str, stats: dict, profile: dict) -> bytes:
         table.row(["Альбом", "Артист", "Рік", "Оцінка"])
         for row in stats["ratings"][:30]:
             table.row([row["title"], row["artist"], str(row["year"] or "—"), str(row["score"]).replace(".", ",")])
-    pdf.ln(4)
-    line("Прослуховування за місяцями", 14, "B", 8)
-    peak = max(stats["listensByMonth"]) or 1
-    for month, count in zip("січ лют бер кві тра чер лип сер вер жов лис гру".split(), stats["listensByMonth"],
-                            strict=True):
-        pdf.set_font("main", "", 10)
-        pdf.cell(14, 5, month)
-        y = pdf.get_y()
-        pdf.set_fill_color(255, 122, 69)
-        if count:
-            pdf.rect(pdf.get_x(), y + 1, 120 * count / peak, 3, style="F")
-        pdf.set_x(160)
-        pdf.cell(0, 5, str(count), new_x="LMARGIN", new_y="NEXT")
     return bytes(pdf.output())

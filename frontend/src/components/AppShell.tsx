@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { BarChart3, Bell, Compass, Headphones, Home, LogIn, Search, Settings, Shield, Sparkles, UserRound } from "lucide-react";
+import { BarChart3, Bell, Home, LogIn, Search, Settings, Shield, Sparkles, UserRound } from "lucide-react";
 import { useDb } from "@/api/db";
 import type { Album } from "@/api/types";
 import { useApp } from "@/store/app";
@@ -9,7 +9,6 @@ import { count } from "@/lib/format";
 import { Avatar, useToast } from "./ui";
 import { Backdrop, WarmLight } from "./Backdrop";
 import { CoverFan, useMyCovers } from "./CoverFan";
-import { Player } from "./Player";
 
 export function Logo({ className }: { className?: string }) {
   return (
@@ -41,9 +40,7 @@ const nav = [
   { to: "/", label: "Головна", icon: Home, end: true },
   { to: "/search", label: "Пошук", icon: Search },
   { to: "/charts", label: "Чарти", icon: BarChart3 },
-  { to: "/me/discover", label: "Для вас", icon: Compass },
   { to: "/me/taste", label: "Мій смак", icon: Sparkles },
-  { to: "/me/stats", label: "Статистика", icon: Headphones },
 ];
 
 function RailLink({ to, label, icon: Icon, end }: { to: string; label: string; icon: typeof Home; end?: boolean }) {
@@ -183,7 +180,7 @@ export function AppShell() {
         </div>
       </aside>
 
-      <div className="min-w-0 overflow-x-clip pb-20 md:pb-0">
+      <div className="min-w-0 overflow-x-clip pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0">
         <header className="sticky top-0 z-30 border-b border-line bg-ground/85 backdrop-blur-md">
           <div className="mx-auto flex h-16 max-w-[1180px] items-center gap-4 px-4 md:px-8">
             <Logo className="md:hidden" />
@@ -191,6 +188,7 @@ export function AppShell() {
             <div className="ml-auto flex items-center gap-1">
               <Link to="/search" className="grid h-10 w-10 place-items-center text-ink-2 md:hidden" aria-label="Пошук"><Search size={20} /></Link>
               {signedIn && <Notices key={db.me.id} />}
+              {db.me.role !== "user" && <Link to="/admin" className="grid h-10 w-10 place-items-center text-ink-2 md:hidden" aria-label="Модерація"><Shield size={20} /></Link>}
               <Link to="/settings" className="grid h-10 w-10 place-items-center text-ink-2 md:hidden" aria-label="Налаштування"><Settings size={20} /></Link>
             </div>
           </div>
@@ -202,10 +200,9 @@ export function AppShell() {
       </div>
 
       <WarmLight />
-      <Player />
 
       {/* Нижня навігація (телефон) */}
-      <nav aria-label="Основна навігація" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-rail/95 backdrop-blur-md md:hidden">
+      <nav aria-label="Основна навігація" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-rail/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden">
         {[...nav.slice(0, 4), { to: profilePath, label: "Профіль", icon: UserRound, end: false }].map(({ to, label, icon: Icon, end }) => (
           <NavLink key={to} to={to} end={end} className={({ isActive }) => cn("flex h-16 flex-col items-center justify-center gap-1 text-[11px]", isActive ? "text-accent" : "text-ink-3")}>
             <Icon size={20} aria-hidden="true" />{label}
@@ -222,7 +219,7 @@ function Footer() {
       <p>
         Метадані: <a className="underline hover:text-ink-2" href="https://musicbrainz.org" target="_blank" rel="noreferrer">MusicBrainz</a> ·
         обкладинки: <a className="underline hover:text-ink-2" href="https://coverartarchive.org" target="_blank" rel="noreferrer">Cover Art Archive</a> ·
-        теги й статистика: <a className="underline hover:text-ink-2" href="https://www.last.fm" target="_blank" rel="noreferrer">Last.fm</a>
+        популярність і фото артистів: <a className="underline hover:text-ink-2" href="https://www.deezer.com" target="_blank" rel="noreferrer">Deezer</a>
         {" "}· обкладинки демо-альбомів: Apple iTunes і Deezer
       </p>
       <p className="mt-1">Демо-акаунти, їхні оцінки й рецензії вигадані для прикладу.</p>
@@ -246,7 +243,7 @@ export function PageHeader({ title, children, actions, glow, covers }: { title: 
       {light && <Backdrop key={light.id} album={light} page />}
       <div className={cn("mb-8 flex justify-between gap-x-8 gap-y-4", covers ? "items-center" : "flex-wrap items-end")}>
         {text}
-        {covers ? <CoverFan albums={covers} /> : actions}
+        {covers ? <CoverFan albums={covers} max={5} /> : actions}
       </div>
     </>
   );

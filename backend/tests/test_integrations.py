@@ -1,16 +1,12 @@
-"""MusicBrainz, Last.fm and Spotify are replaced with recorded-style responses: no network."""
+"""MusicBrainz, Deezer and Apple are replaced with recorded-style responses: no network."""
 
-from datetime import UTC, datetime
-from urllib.parse import parse_qs, urlparse
 
 import httpx
 import respx
-from sqlalchemy import func, select
 
 from app.core.config import get_settings
 from app.core.db import Session
-from app.models import Artist, ExternalAccount, Listen
-from app.services import discovery, imports
+from app.services import discovery
 from tests.conftest import sign_up
 
 API = "/api/v1"
@@ -55,55 +51,6 @@ async def test_musicbrainz_down(client):
     assert route.call_count == 4  # 1 request + 3 retries
 
 
-async def test_lastfm_without_key(client):
-    user = await sign_up(client, "anna")
-    response = await client.post(f"{API}/integrations/lastfm", json={"username": "anna"}, headers=user["headers"])
-    assert response.status_code == 503 and response.json()["error"]["code"] == "lastfm_disabled"
-
-
-@respx.mock
-async def test_spotify_connect_and_import(client, jobs):
-    mock_musicbrainz(respx)
-    track = {"name": "Roads", "artists": [{"name": "Portishead"}], "album": {"name": "Dummy", "album_type": "album"}}
-    respx.post("https://accounts.spotify.com/api/token").respond(
-        json={"access_token": "AT", "refresh_token": "RT", "expires_in": 3600})
-    respx.get("https://api.spotify.com/v1/me").respond(json={"id": "u1", "display_name": "Anna"})
-    respx.get("https://api.spotify.com/v1/me/player/recently-played").respond(
-        json={"items": [{"track": track, "played_at": "2026-12-01T10:00:00.000Z"}]})
-    respx.get("https://api.spotify.com/v1/me/top/tracks").respond(json={"items": [track]})
-    respx.get("https://api.spotify.com/v1/me/albums").respond(json={"items": []})
-
-    user = await sign_up(client, "anna")
-    url = (await client.get(f"{API}/integrations/spotify/authorize", headers=user["headers"])).json()["url"]
-    query = parse_qs(urlparse(url).query)
-    assert query["code_challenge_method"] == ["S256"] and query["client_id"] == ["test-client"]
-
-    callback = f"{API}/integrations/spotify/callback?code=abc&state={query['state'][0]}"
-    done = await client.get(callback)
-    assert done.status_code == 303 and "spotify=connected" in done.headers["location"]
-    name, args = jobs[-1]
-    assert name == "run_import"
-    await imports.run_import(args[0])
-
-    job = (await client.get(f"{API}/import-jobs/{args[0]}", headers=user["headers"])).json()
-    assert job["status"] == "done", job
-    await imports.run_import(args[0])  # repeated import must not duplicate anything
-    async with Session() as db:
-        assert await db.scalar(select(func.count()).select_from(Listen)) == 2
-        account = await db.scalar(select(ExternalAccount))
-        assert "AT" not in account.access_token_enc  # stored encrypted
-    profile = (await client.get(f"{API}/analytics/me/profile", headers=user["headers"])).json()
-    assert profile["totalPlays"] == 2 and profile["topTags"][0][0] == "trip hop"
-    assert (await client.delete(f"{API}/integrations/spotify", headers=user["headers"])).status_code == 204
-    async with Session() as db:
-        assert await db.scalar(select(func.count()).select_from(Listen)) == 0
-
-
-async def test_spotify_callback_rejects_foreign_state(client):
-    response = await client.get(f"{API}/integrations/spotify/callback?code=abc&state=forged")
-    assert response.status_code == 303 and "spotify=error" in response.headers["location"]
-
-
 @respx.mock
 async def test_country_chart_and_album_import(client):
     respx.get(url__startswith="https://rss.marketingtools.apple.com/api/v2/ua/").respond(json={"feed": {"results": [
@@ -125,54 +72,9 @@ async def test_country_chart_and_album_import(client):
 
 
 @respx.mock
-async def test_sign_in_with_spotify(client, jobs):
-    respx.post("https://accounts.spotify.com/api/token").respond(
-        json={"access_token": "AT", "refresh_token": "RT", "expires_in": 3600})
-    respx.get("https://api.spotify.com/v1/me").respond(json={
-        "id": "sp-42", "display_name": "Anna K", "images": [{"url": "https://i/me.jpg", "width": 300}]})
-    ids = []
-    for _ in range(2):  # the second sign-in must reuse the account
-        url = (await client.get(f"{API}/auth/spotify/authorize")).json()["url"]
-        state = parse_qs(urlparse(url).query)["state"][0]
-        done = await client.get(f"{API}/integrations/spotify/callback?code=abc&state={state}")
-        assert "spotify=connected" in done.headers["location"]
-        session = (await client.post(f"{API}/auth/refresh")).json()
-        ids.append(session["user"]["id"])
-        assert session["user"]["displayName"] == "Anna K"
-        assert session["user"]["avatarUrl"] == "https://i/me.jpg"
-    assert ids[0] == ids[1]
-
-
-@respx.mock
-async def test_spotify_album_is_added_without_musicbrainz(client, jobs):
-    album = {"id": "a" * 22, "name": "New One", "album_type": "album", "release_date": "2026-05-05",
-             "artists": [{"name": "Someone"}], "images": [{"url": "https://i/cover.jpg"}]}
-    track = {"name": "Song", "artists": [{"name": "Someone"}], "album": album}
-    respx.post("https://accounts.spotify.com/api/token").respond(
-        json={"access_token": "AT", "refresh_token": "RT", "expires_in": 3600})
-    respx.get("https://api.spotify.com/v1/me").respond(json={"id": "sp-1", "display_name": "Anna"})
-    respx.get("https://api.spotify.com/v1/me/player/recently-played").respond(json={"items": []})
-    respx.get("https://api.spotify.com/v1/me/top/tracks").respond(json={"items": [track]})
-    respx.get("https://api.spotify.com/v1/me/albums").respond(json={"items": [{"album": album}]})
+async def test_recommendations_follow_what_the_user_likes(client, album, jobs):
     user = await sign_up(client, "anna")
-    url = (await client.get(f"{API}/integrations/spotify/authorize", headers=user["headers"])).json()["url"]
-    state = parse_qs(urlparse(url).query)["state"][0]
-    await client.get(f"{API}/integrations/spotify/callback?code=abc&state={state}")
-    await imports.run_import(jobs[-1][1][0])
-    albums = (await client.get(f"{API}/snapshot")).json()["albums"]
-    assert [(a["title"], a["spotifyId"], a["coverUrl"]) for a in albums] == [("New One", "a" * 22, "https://i/cover.jpg")]
-    library = (await client.get(f"{API}/integrations/spotify/library", headers=user["headers"])).json()
-    assert library["saved"][0]["title"] == "New One" and library["recent"] == []
-
-
-@respx.mock
-async def test_recommendations_follow_what_the_user_listens_to(client, album, jobs):
-    user = await sign_up(client, "anna")
-    async with Session() as db:
-        artist = await db.scalar(select(Artist).where(Artist.name == "Slowdive"))
-        db.add(Listen(user_id=user["id"], artist_id=artist.id, album_id=album, track_title="Alison",
-                      played_at=datetime.now(UTC), source="spotify"))
-        await db.commit()
+    await client.put(f"{API}/ratings", json={"target_id": album, "score": 5}, headers=user["headers"])
     respx.get(f"{MB}/artist").respond(json={"artists": [{"score": 100, "tags": [{"name": "shoegaze", "count": 5}]}]})
     deezer = "https://api.deezer.com"
     respx.get(f"{deezer}/search/artist").respond(json={"data": [{"id": 1, "name": "Slowdive"}]})
@@ -184,7 +86,7 @@ async def test_recommendations_follow_what_the_user_listens_to(client, album, jo
     async with Session() as db:
         await discovery.refresh(db, user["id"])
     items = (await client.get(f"{API}/recommendations", headers=user["headers"])).json()["items"]
-    assert [(x["artist"], x["title"]) for x in items] == [("Ride", "Nowhere")]  # not the heard Souvlaki
+    assert [(x["artist"], x["title"]) for x in items] == [("Ride", "Nowhere")]  # not the rated Souvlaki
     assert items[0]["genre"] > 0.9 and items[0]["sim"] > 0.8
 
 

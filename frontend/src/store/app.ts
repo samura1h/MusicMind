@@ -4,10 +4,11 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { api, ApiError, refreshSession, setToken } from "@/api/client";
+import { roundNow } from "@/lib/rounds";
 import type { AlbumDetails, Snapshot } from "@/api/types";
 
 /** Особисті позначки одного акаунта. */
-type Marks = Pick<AppState, "wantToListen" | "notInterested" | "skipped" | "round">;
+type Marks = Pick<AppState, "wantToListen" | "notInterested" | "skipped" | "round" | "roundNo">;
 
 /** Скільки альбомів оцінюємо за один підхід на головній. */
 export const ROUND_SIZE = 10;
@@ -27,6 +28,8 @@ interface AppState {
   skipped: string[];
   /** Альбоми, оцінені в поточному підході на головній. */
   round: string[];
+  /** Номер підбору, до якого належить round. */
+  roundNo: number;
   /** Повідомлення про невдалу дію; показує його AppShell. */
   problem: string;
 
@@ -36,8 +39,9 @@ interface AppState {
   /** Альбом на екрані: деталі завантажуються й оновлюються, доки його не закриють. */
   watchDetails: (albumId: string) => () => void;
   checkNotifications: () => Promise<void>;
-  authenticate: (mode: "login" | "register", body: Record<string, unknown>) => Promise<void>;
+  authenticate: (mode: "login" | "register" | "reset", body: Record<string, unknown>) => Promise<void>;
   signOut: () => Promise<void>;
+  deleteAccount: (password: string) => Promise<void>;
   setScore: (albumId: string, score: number | null) => Promise<boolean>;
   setTrackScore: (trackId: string, score: number | null) => Promise<boolean>;
   saveReview: (albumId: string, body: string, reviewId?: string) => Promise<boolean>;
@@ -52,13 +56,14 @@ interface AppState {
   skip: (albumId: string) => void;
   restoreSkipped: () => void;
   addToRound: (albumId: string) => void;
-  newRound: () => void;
+  /** Кожні 4 години підхід починається спочатку; true — щойно почався новий. */
+  syncRound: () => boolean;
 }
 
 const toggle = (list: string[], id: string) =>
   list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
 
-const NO_MARKS: Marks = { wantToListen: [], notInterested: [], skipped: [], round: [] };
+const NO_MARKS: Marks = { wantToListen: [], notInterested: [], skipped: [], round: [], roundNo: 0 };
 
 const onScreen = new Map<string, number>();
 let requests = 0;
@@ -68,15 +73,15 @@ const latest = new Map<string, number>(); // повільна стара від�
 function toMain(s: Marks, data: Snapshot): Marks {
   const main = new Map(data.albums.flatMap((a) => a.editions.map((e) => [e.id, a.id] as const)));
   const move = (ids: string[]) => (ids.some((id) => main.has(id)) ? [...new Set(ids.map((id) => main.get(id) ?? id))] : ids);
-  return { wantToListen: move(s.wantToListen), notInterested: move(s.notInterested), skipped: move(s.skipped), round: move(s.round) };
+  return { wantToListen: move(s.wantToListen), notInterested: move(s.notInterested), skipped: move(s.skipped), round: move(s.round), roundNo: s.roundNo };
 }
 
 /** Кожен акаунт у цьому браузері має власні позначки. */
 function switchOwner(s: AppState, id: string): Partial<AppState> {
   if (s.owner === id) return {};
   if (s.owner === null) return id ? { owner: id } : {}; // позначки, збережені до поділу за акаунтами
-  const { wantToListen, notInterested, skipped, round } = s;
-  return { owner: id, marks: { ...s.marks, [s.owner]: { wantToListen, notInterested, skipped, round } }, ...NO_MARKS, ...s.marks[id] };
+  const { wantToListen, notInterested, skipped, round, roundNo } = s;
+  return { owner: id, marks: { ...s.marks, [s.owner]: { wantToListen, notInterested, skipped, round, roundNo } }, ...NO_MARKS, ...s.marks[id] };
 }
 
 export const useApp = create<AppState>()(
@@ -93,6 +98,7 @@ export const useApp = create<AppState>()(
       notInterested: [],
       skipped: [],
       round: [],
+      roundNo: 0,
 
       load: async () => {
         await refreshSession();
@@ -142,6 +148,13 @@ export const useApp = create<AppState>()(
         set({ details: {}, unread: 0 });
         await get().reload();
       },
+      deleteAccount: async (password) => {
+        await api("/users/me", "DELETE", { password });
+        setToken(null);
+        const { [get().owner ?? ""]: _, ...marks } = get().marks;
+        set({ details: {}, unread: 0, owner: null, marks, ...NO_MARKS });
+        await get().reload();
+      },
       // Усі зміни: запит -> оновити знімок. Гостя відправляємо на сторінку входу.
       run: async (action) => {
         if (!get().data?.me) {
@@ -186,8 +199,13 @@ export const useApp = create<AppState>()(
       skip: (id) => set((s) => ({ skipped: [...s.skipped.filter((x) => x !== id), id], round: s.round.includes(id) ? s.round : [...s.round, id] })),
       restoreSkipped: () => set({ skipped: [] }),
       addToRound: (id) => set((s) => (s.round.includes(id) ? {} : { round: [...s.round, id] })),
-      newRound: () => set({ round: [] }),
+      syncRound: () => {
+        const roundNo = roundNow();
+        if (get().roundNo === roundNo) return false;
+        set({ round: [], roundNo });
+        return true;
+      },
     }),
-    { name: "musicmind", partialize: (s) => ({ owner: s.owner, marks: s.marks, wantToListen: s.wantToListen, notInterested: s.notInterested, skipped: s.skipped, round: s.round }) },
+    { name: "musicmind", partialize: (s) => ({ owner: s.owner, marks: s.marks, wantToListen: s.wantToListen, notInterested: s.notInterested, skipped: s.skipped, round: s.round, roundNo: s.roundNo }) },
   ),
 );

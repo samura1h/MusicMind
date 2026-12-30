@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, CheckCircle2, Headphones } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Clock, Headphones } from "lucide-react";
 import { albumsById, artistOf, useDb } from "@/api/db";
 import { ROUND_SIZE, useApp } from "@/store/app";
 import { AlbumRating } from "./AlbumRating";
@@ -11,21 +11,27 @@ import { TrackRatings, TracksToggle } from "./TrackRatings";
 import { Button, EmptyState, ScoreBadge } from "./ui";
 import { cn } from "@/lib/cn";
 import { count, score as fmt, year } from "@/lib/format";
+import { nextRound } from "@/lib/rounds";
 
-/** Підхід з 10 прослуханих альбомів: альбом загалом, його пісні, «Далі», а в кінці підсумок. */
+/** Підбір з 10 альбомів, новий кожні 4 години: альбом загалом, його пісні, «Далі», а в кінці підсумок. */
 export function RateRound() {
   const db = useDb();
-  const { skipped, skip, restoreSkipped, round: saved, addToRound, newRound, setScore } = useApp();
+  const { skipped, skip, restoreSkipped, round: saved, addToRound, syncRound, reload, setScore } = useApp();
   const round = saved.filter((id) => albumsById.has(id)); // пройдені альбоми по порядку: оцінені й пропущені
   const [current, setCurrent] = useState<string | null>(null); // null — наступний з черги
   const [songs, setSongs] = useState(false);
   const [preview, setPreview] = useState<number | null>(null);
 
-  const queue = db.listensOf(db.me.id)
-    .filter((l) => db.myScore(l.albumId) === undefined && !skipped.includes(l.albumId) && !round.includes(l.albumId))
-    .sort((a, b) => b.plays - a.plays);
+  useEffect(() => {
+    syncRound();
+    const timer = setInterval(() => { if (syncRound()) void reload(); }, 15_000);
+    return () => clearInterval(timer);
+  }, [syncRound, reload, db.me.id]);
+
+  const offered = useMemo(() => (db.signedIn ? db.recommendations(db.me.id).slice(0, 30).map((r) => r.album.id) : []), [db]);
+  const queue = offered.filter((id) => db.myScore(id) === undefined && !skipped.includes(id) && !round.includes(id));
   // Оцінений альбом лишається на екрані, доки не натиснуть «Далі»: можна оцінити ще й пісні
-  const shown = current && albumsById.has(current) ? current : round.length < ROUND_SIZE ? queue[0]?.albumId : undefined;
+  const shown = current && albumsById.has(current) ? current : round.length < ROUND_SIZE ? queue[0] : undefined;
   const index = shown ? round.indexOf(shown) : -1; // -1 — ще не пройдений
   const mine = shown ? db.myScore(shown) : undefined;
 
@@ -39,19 +45,21 @@ export function RateRound() {
   const backButton = previous && <Button variant="ghost" onClick={() => go(previous)}><ArrowLeft size={17} aria-hidden="true" /> Назад</Button>;
 
   if (!shown) {
-    if (round.length > 0) return <Finish round={round} more={queue.length} onMore={newRound} onOpen={go} back={backButton} />;
+    if (round.length > 0) return <Finish round={round} more={queue.length} onOpen={go} back={backButton} />;
     if (skipped.length > 0) {
-      return <EmptyState icon={<Headphones size={22} />} title="Ви пропустили всі альбоми з історії" action={<Button size="sm" onClick={restoreSkipped}>Показати пропущені</Button>} />;
+      return <EmptyState icon={<Headphones size={22} />} title="Ви пропустили всі альбоми" action={<Button size="sm" onClick={restoreSkipped}>Показати пропущені</Button>} />;
     }
-    return (
-      <EmptyState icon={<Headphones size={22} />} title="Усе з історії оцінено">
-        Нові альбоми з'являться тут, коли ви послухаєте щось іще.
+    if (!db.signedIn) {
+      return <EmptyState icon={<Headphones size={22} />} title="Увійдіть, щоб оцінювати альбоми" action={<Link to="/login"><Button variant="primary">Увійти</Button></Link>} />;
+    }
+    return db.tasteKnown || db.ratingsOf(db.me.id).length > 0 ? (
+      <EmptyState icon={<Headphones size={22} />} title="Нових альбомів для оцінки поки немає" action={<Link to="/me/artists"><Button size="sm">Додати жанри й виконавців</Button></Link>}>
+        Добираємо їх за вашими жанрами, зазвичай це займає кілька хвилин.
       </EmptyState>
-    );
+    ) : <ChooseGenres />;
   }
 
   const album = albumsById.get(shown)!;
-  const plays = db.listensOf(db.me.id).find((l) => l.albumId === shown)?.plays ?? 0;
   const place = index < 0 ? round.length + 1 : index + 1;
   const rated = round.filter((id) => db.myScore(id) !== undefined).length;
   const rate = async (value: number | null) => {
@@ -85,7 +93,7 @@ export function RateRound() {
           <p className="text-ink-2">
             <Link to={`/artist/${album.artistId}`} className="hover:text-ink">{artistOf(album).name}</Link> · <span className="num">{year(album.year)}</span>{album.tags[0] && ` · ${album.tags[0].tag}`}
           </p>
-          <p className="num mt-1 text-sm text-ink-2">{count(plays, ["прослуховування", "прослуховування", "прослуховувань"])} в історії</p>
+          <p className="num mt-1 text-sm text-ink-2">Оцініть, якщо слухали, або пропустіть</p>
         </div>
       </div>
       <div className="mt-6"><AlbumRating album={album} onRate={rate} onPreview={setPreview} /></div>
@@ -105,8 +113,17 @@ export function RateRound() {
   );
 }
 
-function Finish({ round, more, onMore, onOpen, back }: {
-  round: string[]; more: number; onMore: () => void; onOpen: (albumId: string) => void; back: ReactNode;
+/** Замість порад, доки людина не вибрала жанри. */
+export function ChooseGenres() {
+  return (
+    <EmptyState icon={<Headphones size={22} />} title="Розкажіть, що ви любите" action={<Link to="/me/artists"><Button variant="primary">Вибрати жанри й виконавців</Button></Link>}>
+      Тоді тут з'являться альбоми для оцінки, дібрані саме для вас.
+    </EmptyState>
+  );
+}
+
+function Finish({ round, more, onOpen, back }: {
+  round: string[]; more: number; onOpen: (albumId: string) => void; back: ReactNode;
 }) {
   const db = useDb();
   const passed = round.map((id) => ({ album: albumsById.get(id)!, score: db.myValue(id) }));
@@ -120,7 +137,7 @@ function Finish({ round, more, onMore, onOpen, back }: {
         {scores.length > 0
           ? <>Ви оцінили {count(scores.length, ["альбом", "альбоми", "альбомів"])}, середній бал <span className="num text-ink">{fmt(scores.reduce((a, b) => a + b, 0) / scores.length)}</span>. </>
           : "Цього разу ви нічого не оцінили. "}
-        {missed > 0 ? `Без оцінки: ${missed}. Натисніть на сіру обкладинку, щоб оцінити.` : more === 0 && "Нові з'являться, коли ви послухаєте щось іще."}
+        {missed > 0 ? `Без оцінки: ${missed}. Натисніть на сіру обкладинку, щоб оцінити.` : more === 0 && "Нові з'являться, коли ми доберемо ще музику за вашим смаком."}
       </p>
       <ul className="mx-auto mt-6 grid max-w-xl grid-cols-5 gap-3">
         {passed.map(({ album, score }) => (
@@ -139,12 +156,9 @@ function Finish({ round, more, onMore, onOpen, back }: {
           </li>
         ))}
       </ul>
-      {more > 0 && (
-        <div className="mt-6">
-          <Button onClick={onMore}>Оцінити ще</Button>
-          <p className="num mt-2 text-sm text-ink-3">В історії ще {count(more, ["альбом", "альбоми", "альбомів"])} без оцінки</p>
-        </div>
-      )}
+      <p className="num mt-6 flex items-center justify-center gap-2 text-ink-2">
+        <Clock size={17} aria-hidden="true" /> <span>Підбір оновиться <span className="font-medium text-ink">{nextRound()}</span></span>
+      </p>
       {back && <div className="mt-3 flex justify-center">{back}</div>}
     </section>
   );

@@ -12,8 +12,8 @@ import { count, date, num } from "@/lib/format";
 const statusLabel = { open: "Відкрита", resolved: "Прийнято", rejected: "Відхилено" } as const;
 const statusClass = { open: "text-warning bg-warning/12 border-warning/30", resolved: "text-success bg-success/12 border-success/30", rejected: "text-ink-3 bg-raised border-line" } as const;
 
-interface Health { provider: string; enabled: boolean; requests: number; p50: number | null; cache: number | null; errors: number | null }
-const names: Record<string, string> = { musicbrainz: "MusicBrainz", lastfm: "Last.fm", spotify: "Spotify" };
+interface Health { provider: string; requests: number; p50: number | null; cache: number | null; errors: number | null }
+const names: Record<string, string> = { musicbrainz: "MusicBrainz", deezer: "Deezer", apple: "Apple iTunes" };
 
 export default function AdminPage() {
   const db = useDb();
@@ -119,7 +119,7 @@ export default function AdminPage() {
                   <td className="num px-4 py-3 text-right">{a.p50 ?? "—"}</td>
                   <td className="num px-4 py-3 text-right">{a.cache === null ? "—" : `${Math.round(a.cache * 100)}%`}</td>
                   <td className={cn("num px-4 py-3 text-right", (a.errors ?? 0) > 0.01 && "text-warning")}>{a.errors === null ? "—" : `${(a.errors * 100).toFixed(1).replace(".", ",")}%`}</td>
-                  <td className="px-4 py-3 text-ink-2">{a.enabled ? `запитів: ${a.requests}` : "вимкнено"}</td>
+                  <td className="px-4 py-3 text-ink-2">{`запитів: ${a.requests}`}</td>
                 </tr>
               ))}
             </tbody>

@@ -5,7 +5,6 @@ import type { Album, Review } from "@/api/types";
 import { artistOf, albumsById, useDb, usersById } from "@/api/db";
 import { useApp } from "@/store/app";
 import { Cover } from "./Cover";
-import { Playable } from "./Player";
 import { Replies } from "./Replies";
 import { Avatar, ScoreBadge, useToast } from "./ui";
 import { count, date, score as fmt, year } from "@/lib/format";
@@ -17,7 +16,7 @@ export function AlbumCard({ album, rating, mine, caption }: {
 }) {
   const artist = artistOf(album);
   return (
-    <Playable album={album}>
+    <div className="group min-w-0">
     <Link to={`/album/${album.id}`} className="block min-w-0 rounded-[var(--radius-sm)] focus-visible:outline-offset-4">
       <div className="relative">
         <Cover album={album} className="transition-transform duration-300 [transition-timing-function:var(--ease-out)] group-hover:-translate-y-0.5" />
@@ -35,7 +34,7 @@ export function AlbumCard({ album, rating, mine, caption }: {
         {caption && <p className="mt-0.5 line-clamp-2 text-xs text-ink-3">{caption}</p>}
       </div>
     </Link>
-    </Playable>
+    </div>
   );
 }
 
@@ -44,7 +43,7 @@ export function AlbumRow({ album, rank, right }: { album: Album; rank?: number; 
   return (
     <div className="flex items-center gap-4 py-3">
       {rank !== undefined && <span className="num w-7 shrink-0 text-right text-lg font-semibold text-ink-3">{rank}</span>}
-      <Playable album={album} size="sm" className="w-14 shrink-0"><Link to={`/album/${album.id}`} className="block"><Cover album={album} /></Link></Playable>
+      <Link to={`/album/${album.id}`} className="block w-14 shrink-0"><Cover album={album} /></Link>
       <div className="min-w-0 flex-1">
         <Link to={`/album/${album.id}`} className="block truncate font-medium hover:text-accent">{album.title}</Link>
         <Link to={`/artist/${album.artistId}`} className="block truncate text-sm text-ink-2 hover:text-ink">

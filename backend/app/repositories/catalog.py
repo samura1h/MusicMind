@@ -1,8 +1,51 @@
 from sqlalchemy import func, or_, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.names import plain_name
-from app.models import Album, AlbumArtist, AlbumTag, Artist, ArtistTag, SimilarArtist, Tag, Track
+from app.models import (
+    AdvisedAlbum,
+    Album,
+    AlbumArtist,
+    AlbumTag,
+    Artist,
+    ArtistTag,
+    FavouriteAlbum,
+    FavouriteArtist,
+    SimilarArtist,
+    Tag,
+    Track,
+)
+
+
+async def picked_artists(db: AsyncSession, user_id: str) -> list[Artist]:
+    """Favourite artists the person chose, in the order of choosing."""
+    return list(await db.scalars(select(Artist).join(FavouriteArtist, FavouriteArtist.artist_id == Artist.id)
+                                 .where(FavouriteArtist.user_id == user_id).order_by(FavouriteArtist.position)))
+
+
+async def loved_albums(db: AsyncSession) -> dict[str, list[str]]:
+    """user -> albums with a heart, the latest first; an edition counts as its main album."""
+    result: dict[str, list[str]] = {}
+    for user_id, album_id in await db.execute(
+            select(FavouriteAlbum.user_id, func.coalesce(Album.main_album_id, Album.id))
+            .join(Album, Album.id == FavouriteAlbum.album_id)
+            .order_by(FavouriteAlbum.created_at.desc(), Album.id)):
+        if album_id not in result.setdefault(user_id, []):
+            result[user_id].append(album_id)
+    return result
+
+
+async def advised_albums(db: AsyncSession, user_id: str) -> set[str]:
+    """Albums found for this person. Empty until the first search: then the whole catalogue is used."""
+    return set(await db.scalars(select(func.coalesce(Album.main_album_id, Album.id))
+                                .join(AdvisedAlbum, AdvisedAlbum.album_id == Album.id)
+                                .where(AdvisedAlbum.user_id == user_id)))
+
+
+async def advise(db: AsyncSession, user_id: str, album_ids) -> None:
+    if rows := [{"user_id": user_id, "album_id": a} for a in set(album_ids)]:
+        await db.execute(insert(AdvisedAlbum).values(rows).on_conflict_do_nothing())
 
 
 async def album_by_mbid(db: AsyncSession, mbid: str) -> Album | None:
@@ -52,7 +95,7 @@ async def artist_by_mbid(db: AsyncSession, mbid: str) -> Artist | None:
 async def search_albums(db: AsyncSession, query: str, limit: int = 20) -> list[Album]:
     ts = func.plainto_tsquery("simple", query)
     stmt = select(Album).where(or_(Album.search_vector.op("@@")(ts), Album.title.icontains(query, autoescape=True)))
-    return await main_albums(db, list(await db.scalars(stmt.order_by(Album.lastfm_listeners.desc()).limit(limit))))
+    return await main_albums(db, list(await db.scalars(stmt.order_by(Album.deezer_fans.desc()).limit(limit))))
 
 
 async def index_album(db: AsyncSession, album: Album, artist_names: list[str]) -> None:

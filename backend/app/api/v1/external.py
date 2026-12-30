@@ -1,4 +1,4 @@
-"""Country charts, online search, one-click import and the user's Spotify library."""
+"""Country charts, online search and one-click import."""
 
 import asyncio
 from typing import Literal
@@ -8,18 +8,18 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.core.deps import DB, CurrentUser, Writer
-from app.core.errors import AppError, not_found
-from app.integrations import apple, spotify
-from app.models import Album, AlbumArtist, ExternalAccount
-from app.repositories import catalog as repo
-from app.services import discovery, editions, external, imports, serialize, tracklist
+from app.core.errors import not_found
+from app.core.names import is_live
+from app.integrations import apple, deezer
+from app.models import Album, AlbumArtist, Artist
+from app.services import discography, editions, external, genres, serialize, tracklist
 
 router = APIRouter(tags=["external"])
 COUNTRY = r"^[a-z]{2}$"
 
 
 class AlbumImport(BaseModel):
-    source: Literal["apple", "spotify"]
+    source: Literal["apple"]
     id: str = Field(pattern=r"^[A-Za-z0-9]{1,30}$")
     country: str = Field("us", pattern=COUNTRY)
 
@@ -30,14 +30,6 @@ async def country_chart(country: str = Query("ua", pattern=COUNTRY), kind: Liter
              "coverUrl": apple.large_art(x.get("artworkUrl100", "")), "url": x.get("url"),
              "genre": next((g["name"] for g in x.get("genres", []) if g.get("name") != "Music"), None)}
             for x in await apple.chart(country, kind)]
-
-
-async def _spotify_token(db: DB, user_id: str) -> str:
-    account = await db.scalar(select(ExternalAccount).where(
-        ExternalAccount.user_id == user_id, ExternalAccount.provider == "spotify"))
-    if account is None:
-        raise AppError(409, "not_connected", "Спершу підключіть Spotify")
-    return await imports.spotify_token(db, account)
 
 
 def _hit(x: dict) -> dict:
@@ -63,8 +55,26 @@ async def search_online(q: str = Query(min_length=2, max_length=100), country: s
     }
 
 
+@router.get("/genres")
+async def genre_list():
+    """Genres of the first choice after the registration, each with a photo of its first representative."""
+    return [{"id": key, "name": g.name, "imageUrl": deezer.image_address(next(iter(g.artists)))}
+            for key, g in genres.GENRES.items()]
+
+
+@router.get("/genres/{key}/artists")
+async def genre_artists(key: str):
+    if key not in genres.GENRES:
+        raise not_found("Такого жанру немає")
+    return await genres.artists(key)
+
+
+@router.get("/search/artists")
+async def search_artists(q: str = Query(min_length=2, max_length=100)):
+    return await genres.search(q.strip())
+
+
 async def _add_apple(db: DB, item: dict, artist: str | None = None, commit: bool = True):
-    # No Spotify lookup here: it made opening slow. The id is resolved when the album is played.
     return await external.add_album(
         db, artist=artist or item["artistName"], title=item["collectionName"], release_date=item.get("releaseDate"),
         cover_url=apple.large_art(item.get("artworkUrl100", "")), commit=commit,
@@ -74,15 +84,10 @@ async def _add_apple(db: DB, item: dict, artist: str | None = None, commit: bool
 @router.post("/catalog/import")
 async def import_album(data: AlbumImport, me: Writer, db: DB):
     """Only the id comes from the browser: title and cover are read from the provider."""
-    if data.source == "apple":
-        item = await apple.album(data.id, data.country)
-        if item is None:
-            raise not_found("Альбом не знайдено")
-        album = await _add_apple(db, item)
-    else:
-        item = await spotify.get(await _spotify_token(db, me.id), f"albums/{data.id}")
-        album = await external.add_album(db, **external.from_spotify(item))
-    return {"id": album.id}
+    item = await apple.album(data.id, data.country)
+    if item is None:
+        raise not_found("Альбом не знайдено")
+    return {"id": (await _add_apple(db, item)).id}
 
 
 class ArtistImport(BaseModel):
@@ -93,8 +98,8 @@ class ArtistImport(BaseModel):
 
 @router.post("/catalog/import-artist")
 async def import_artist(data: ArtistImport, me: Writer, db: DB):
-    """Adds the artist with every album and EP Apple knows about."""
-    items = await apple.artist_albums(data.id, data.country)
+    """Adds the artist with every album and EP Apple knows about, except concerts."""
+    items = [x for x in await apple.artist_albums(data.id, data.country) if not is_live(x["collectionName"])]
     if not items:
         raise not_found("У цього артиста немає альбомів")
     items = [x for x in items if not x["collectionName"].endswith(" - Single")] or items
@@ -109,48 +114,19 @@ async def import_artist(data: ArtistImport, me: Writer, db: DB):
     return {"id": artist_id}
 
 
-@router.post("/albums/{album_id}/spotify")
-async def resolve_spotify(album_id: str, me: CurrentUser, db: DB):
-    """Finds the album in Spotify the first time somebody wants to listen to it."""
-    album = await db.get(Album, album_id)
-    if album is None:
-        raise not_found("Альбом не знайдено")
-    album = await editions.root(db, album)
-    performers = (await repo.artists_of(db, [album.id])).get(album.id)
-    if not album.spotify_id and performers:
-        title = tracklist.clean_title(album.title)
-        token = await discovery.user_token(db, me.id)
-        album.spotify_id = await discovery.find_spotify_id(token, performers[0].name, title)
-        await db.commit()
-    return {"spotifyId": album.spotify_id}
+@router.post("/artists/{artist_id}/albums")
+async def load_discography(artist_id: str, me: CurrentUser, db: DB):
+    """Albums of the artist we do not have yet, fetched from Deezer when the page is opened."""
+    artist = await db.get(Artist, artist_id)
+    if artist is None:
+        raise not_found("Артиста не знайдено")
+    return {"added": await discography.load(db, artist)}
 
 
 @router.post("/albums/{album_id}/tracks")
 async def load_tracks(album_id: str, me: CurrentUser, db: DB):
-    """The track list, fetched from Spotify or Deezer the first time it is needed."""
+    """The track list, fetched from Deezer or iTunes the first time it is needed."""
     album = await db.get(Album, album_id)
     if album is None:
         raise not_found("Альбом не знайдено")
-    return serialize.track_list(await tracklist.ensure(db, await editions.root(db, album), me.id))
-
-
-def _cards(albums: list[dict]) -> list[dict]:
-    seen: dict[str, dict] = {}
-    for a in albums:
-        if a and a.get("id") and a.get("album_type") != "single":
-            x = external.from_spotify(a)
-            seen.setdefault(a["id"], {"id": a["id"], "title": x["title"], "artist": x["artist"],
-                                      "coverUrl": x["cover_url"]})
-    return list(seen.values())
-
-
-@router.get("/integrations/spotify/library")
-async def spotify_library(me: CurrentUser, db: DB):
-    """Live data from the user's account. Spotify's own recommendations are closed to new apps."""
-    token = await _spotify_token(db, me.id)
-    saved = await spotify.get(token, "me/albums", limit=50)
-    top = await spotify.get(token, "me/top/tracks", time_range="short_term", limit=50)
-    recent = await spotify.get(token, "me/player/recently-played", limit=50)
-    return {"saved": _cards([x.get("album") for x in saved.get("items", [])]),
-            "top": _cards([t.get("album") for t in top.get("items", [])]),
-            "recent": _cards([x["track"].get("album") for x in recent.get("items", [])])}
+    return serialize.track_list(await tracklist.ensure(db, await editions.root(db, album)))

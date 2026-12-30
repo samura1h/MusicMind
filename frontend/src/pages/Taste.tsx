@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Download, FileText, Headphones, Sparkles } from "lucide-react";
+import { Download, FileText, Sparkles } from "lucide-react";
 import { albumsById, artistOf, useDb } from "@/api/db";
 import { download } from "@/api/client";
 import { PageHeader } from "@/components/AppShell";
@@ -9,8 +9,13 @@ import { ArtistPhoto } from "@/components/ArtistPhoto";
 import { useMyCovers } from "@/components/CoverFan";
 import { Waveform } from "@/components/Waveform";
 import { Recommendations } from "@/components/Recommendations";
+import { BestRated, LifeMusic } from "@/components/LifeMusic";
+import { TasteFacts } from "@/components/TasteFacts";
 import { Avatar, Button, EmptyState, Select, useToast } from "@/components/ui";
-import { count, decimal, num, percent } from "@/lib/format";
+import { axes, MAIN_GENRES } from "@/lib/genreFamily";
+import { count, decimal, percent } from "@/lib/format";
+
+const GENRES = 8; // стільки рядків видно до «Показати всі жанри»
 
 function diversityWord(d: number) {
   if (d >= 0.85) return "дуже різноманітний";
@@ -36,15 +41,21 @@ export default function TastePage() {
   const [cmp, setCmp] = useState("");
   const [allGenres, setAllGenres] = useState(false);
   const cmpUser = others.find((u) => u.id === cmp);
-  const cmpTaste = cmpUser ? db.taste(cmpUser.id) : null;
 
-  if (t.ratingsCount === 0 && t.totalPlays === 0) {
+  if (t.ratingsCount === 0) {
     return (
       <div>
         <PageHeader title="Мій смак" />
-        <EmptyState icon={<Sparkles size={22} />} title="Профіль смаку ще порожній" action={<Link to="/settings"><Button variant="primary">Підключити Spotify чи Last.fm</Button></Link>}>
-          Оцініть кілька альбомів або імпортуйте історію прослуховувань — і тут з'явиться ваш жанровий профіль.
-        </EmptyState>
+        {db.signedIn ? (
+          <>
+            <EmptyState icon={<Sparkles size={22} />} title="Аналіз з'явиться після першої оцінки" action={<Link to="/"><Button variant="primary">Оцінити альбоми</Button></Link>}>
+              Оцініть хоча б один альбом, і тут будуть ваші жанри, різноманітність, мейнстримність і десятиліття. Поки що є лише поради.
+            </EmptyState>
+            <Recommendations />
+          </>
+        ) : (
+          <EmptyState icon={<Sparkles size={22} />} title="Увійдіть, щоб побачити свій смак" action={<Link to="/login"><Button variant="primary">Увійти</Button></Link>} />
+        )}
       </div>
     );
   }
@@ -60,7 +71,6 @@ export default function TastePage() {
         covers={covers}
         actions={
           <div className="flex flex-wrap gap-2">
-            <Link to="/me/stats"><Button size="sm"><Headphones size={16} aria-hidden="true" /> Статистика</Button></Link>
             <Button size="sm" onClick={() => {
               exportCsv([["Альбом", "Артист", "Рік", "Оцінка"], ...myRatings.map((r) => {
                 const a = albumsById.get(r.albumId)!;
@@ -76,8 +86,10 @@ export default function TastePage() {
         {g2 && <> і <span className="text-ink">{g2[0]}</span></>}. Смак {diversityWord(t.diversity)}.</>
           : "Жанрів у профілі ще немає: оцініть ще кілька альбомів, і вони з'являться."}{" "}
         Профіль рахується з {count(t.ratingsCount, ["оцінки", "оцінок", "оцінок"])}
-        {t.totalPlays > 0 && <> і {num(t.totalPlays)} прослуховувань</>}.
+        {db.favouriteArtists.length > 0 && " та вибраних вами виконавців"}.
       </PageHeader>
+
+      <TasteFacts />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.3fr_1fr]">
         <section aria-labelledby="radar" className="rounded-[var(--radius-lg)] border border-line bg-surface p-5">
@@ -85,7 +97,7 @@ export default function TastePage() {
             <h2 id="radar" className="text-lg font-semibold">Жанровий профіль</h2>
             <Select id="cmp" label="Порівняти з" value={cmp} onChange={setCmp} options={[{ value: "", label: "Без порівняння" }, ...others.map((u) => ({ value: u.id, label: `Порівняти з: ${u.displayName}` }))]} />
           </div>
-          <TasteRadar tags={t.topTags} compareTags={cmpTaste?.vector} compareName={cmpUser?.displayName} />
+          <TasteRadar tags={axes(db.familyTaste(db.me.id), [...db.ownFamilies(), ...MAIN_GENRES])} compareTags={cmpUser && db.familyTaste(cmpUser.id)} compareName={cmpUser?.displayName} />
           <div className="flex gap-5 text-sm text-ink-2">
             <span className="inline-flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-accent" />Ви</span>
             {cmpUser && <span className="inline-flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-series-2" />{cmpUser.displayName}</span>}
@@ -101,8 +113,9 @@ export default function TastePage() {
                 <div className="mt-2"><IndexMeter value={t.diversity} left="один жанр" right="усе порівну" /></div>
               </div>
               <div>
-                <p className="flex items-baseline justify-between"><span className="text-ink-2">Мейнстримність</span><span className="num text-xl font-semibold">{decimal(t.mainstream)}</span></p>
-                <div className="mt-2"><IndexMeter value={t.mainstream} left="андеграунд" right="хіти" /></div>
+                <p className="flex items-baseline justify-between"><span className="text-ink-2">Мейнстримність</span><span className="num text-xl font-semibold">{t.mainstream === null ? "—" : decimal(t.mainstream)}</span></p>
+                {t.mainstream === null ? <p className="mt-1 text-sm text-ink-3">Ще збираємо популярність ваших альбомів</p>
+                  : <div className="mt-2"><IndexMeter value={t.mainstream} left="андеграунд" right="хіти" /></div>}
               </div>
             </div>
           </section>
@@ -116,28 +129,28 @@ export default function TastePage() {
       </div>
 
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div className="flex flex-col gap-6">
         <section aria-labelledby="genres" className="rounded-[var(--radius-lg)] border border-line bg-surface p-5">
           <h2 id="genres" className="mb-5 flex items-baseline justify-between text-lg font-semibold">
             Усі ваші жанри <span className="num text-sm font-normal text-ink-2">{t.topTags.length}</span>
           </h2>
-          <BarList wide accentFirst format={(v) => percent(v)} rows={t.topTags.slice(0, allGenres ? undefined : 12).map(([tag, v]) => ({ label: tag, value: v / genreSum }))} />
-          {t.topTags.length > 12 && (
+          <BarList wide accentFirst format={(v) => percent(v)} rows={t.topTags.slice(0, allGenres ? undefined : GENRES).map(([tag, v]) => ({ label: tag, value: v / genreSum }))} />
+          {t.topTags.length > GENRES && (
             <div className="mt-4"><Button size="sm" variant="ghost" onClick={() => setAllGenres(!allGenres)}>{allGenres ? "Згорнути" : "Показати всі жанри"}</Button></div>
           )}
         </section>
-        {t.artistPlays.length > 0 && (
-          <section aria-labelledby="plays" className="rounded-[var(--radius-lg)] border border-line bg-surface p-5">
-            <h2 id="plays" className="mb-5 text-lg font-semibold">Кого слухаєте найбільше</h2>
-            <BarList wide rows={t.artistPlays.map(([name, n]) => ({ label: name, value: n }))} />
-          </section>
-        )}
-      </div>
-
-      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <section aria-labelledby="dec" className="rounded-[var(--radius-lg)] border border-line bg-surface p-5">
+        <section aria-labelledby="dec" className="rounded-[var(--radius-lg)] border border-line bg-surface flex-1 p-5">
           <h2 id="dec" className="mb-5 text-lg font-semibold">Десятиліття</h2>
           <BarList rows={t.decades.map(([d, n]) => ({ label: `${d}-ті`, value: n }))} accentFirst={false} />
         </section>
+        </div>
+        <div className="flex flex-col gap-6">
+          <BestRated />
+          <LifeMusic />
+        </div>
+      </div>
+
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
         <section aria-labelledby="art" className="rounded-[var(--radius-lg)] border border-line bg-surface p-5">
           <h2 id="art" className="mb-5 text-lg font-semibold">Ваші артисти</h2>
           <ol className="space-y-2.5">

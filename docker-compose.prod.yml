@@ -15,7 +15,6 @@ services:
     environment: &public
       SEED_DEMO: "false"
       FRONTEND_URL: https://${DOMAIN:?set DOMAIN in .env}
-      SPOTIFY_REDIRECT_URI: https://${DOMAIN}/api/v1/integrations/spotify/callback
   worker:
     restart: unless-stopped
     environment: *public

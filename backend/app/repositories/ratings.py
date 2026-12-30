@@ -3,7 +3,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cache import unchanged
-from app.models import Album, Listen, Rating, Track
+from app.models import Album, Rating, Track
 from app.services import math_model as mm
 
 
@@ -58,24 +58,17 @@ async def rate_by_tracks(db: AsyncSession, user_id: str, album_id: str) -> None:
                          .on_conflict_do_nothing())
 
 
-async def album_plays(db: AsyncSession, user_id: str) -> dict[str, int]:
-    rows = await db.execute(select(Listen.album_id, func.count())
-                            .where(Listen.user_id == user_id, Listen.album_id.is_not(None))
-                            .group_by(Listen.album_id))
-    return dict(rows.all())
-
-
 async def stats(db: AsyncSession, album_id: str) -> dict:
-    """Live values for one album page (the materialized view serves charts)."""
+    """Live values for one album page (the materialized view serves the album of the day).
+    The mean is of the scores corrected by songs (2.8), the distribution is of what people have set."""
     rows = await db.execute(select(Rating.score, func.count())
                             .where(Rating.target_type == "album", Rating.target_id == album_id)
                             .group_by(Rating.score))
     distribution = [0] * 10
     for score, count in rows:
         distribution[round(score * 2) - 1] = count
-    values = await all_values(db)
-    return {"avg": mm.mean(v for (_, album), v in values.items() if album == album_id), "count": sum(distribution),
-            "distribution": distribution, "global_avg": mm.mean(values.values())}
+    values = [value for (_, album), value in (await all_values(db)).items() if album == album_id]
+    return {"avg": mm.mean(values), "count": sum(distribution), "distribution": distribution}
 
 
 async def refresh_album_stats(db: AsyncSession) -> None:

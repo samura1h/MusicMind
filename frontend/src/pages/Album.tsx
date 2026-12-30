@@ -1,6 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
-import { Bookmark, BookmarkCheck, ExternalLink, PenLine } from "lucide-react";
+import { Bookmark, BookmarkCheck, PenLine } from "lucide-react";
 import { albumsById, artistOf, useDb } from "@/api/db";
 import { useDetails } from "@/api/details";
 import { useApp } from "@/store/app";
@@ -8,13 +8,12 @@ import { AlbumRating, QuickRate, useRate } from "@/components/AlbumRating";
 import { AlbumTools, Editions } from "@/components/Editions";
 import { RatingHistory } from "@/components/RatingHistory";
 import { ArtistPhoto } from "@/components/ArtistPhoto";
+import { AlbumHeart } from "@/components/AlbumHeart";
 import { Backdrop } from "@/components/Backdrop";
 import { Sleeve } from "@/components/Sleeve";
-import { AddToList } from "@/components/AddToList";
 import { TrackRatings, TracksToggle } from "@/components/TrackRatings";
 import { Waveform } from "@/components/Waveform";
 import { AlbumCard, ReviewCard } from "@/components/cards";
-import { resolveSpotify } from "@/components/Player";
 import { Button, EmptyState, Label, ScoreBadge, Segmented, Skeleton, Textarea, useToast } from "@/components/ui";
 import { cosine, tagsToVector } from "@/lib/model";
 import { count, decimal, year } from "@/lib/format";
@@ -38,10 +37,6 @@ function AlbumView({ albumId }: { albumId: string }) {
   const { saveReview, toggleWant } = useApp();
   const want = useApp((s) => s.wantToListen.includes(album.id));
   const toast = useToast();
-  const canResolve = !album.spotifyId && Boolean(db.integrations.spotify.connected);
-
-  // Плеєр на сторінці: альбоми з Apple Music отримують посилання на Spotify при першому відкритті
-  useEffect(() => { if (canResolve) void resolveSpotify(albumId); }, [albumId, canResolve]);
 
   const [sort, setSort] = useState<"popular" | "new">("popular");
   const [songs, setSongs] = useState(true); // тут шкали пісень відкриті одразу, на головній — за кнопкою
@@ -67,10 +62,6 @@ function AlbumView({ albumId }: { albumId: string }) {
     ...similar.filter(open),
   ])].slice(0, 5);
 
-  const spotifyUrl = album.spotifyId
-    ? `https://open.spotify.com/album/${album.spotifyId}`
-    : `https://open.spotify.com/search/${encodeURIComponent(`${artist.name} ${album.title}`)}`;
-
   const rate = useRate(album.id);
 
   const submitReview = async () => {
@@ -95,7 +86,9 @@ function AlbumView({ albumId }: { albumId: string }) {
             {album.trackCount > 0 && <> · {count(album.trackCount, ["трек", "треки", "треків"])}</>}
           </p>
           <h1 className="mt-1 break-words text-3xl font-semibold md:text-5xl md:leading-[1.05]">{album.title}</h1>
-          <Link to={`/artist/${artist.id}`} className="mt-3 flex w-fit items-center gap-3 text-lg font-medium text-ink-2 hover:text-accent"><span className="w-9 shrink-0"><ArtistPhoto artist={artist} /></span>{artist.name}</Link>
+          <div className="mt-3 flex items-center gap-3">
+            <Link to={`/artist/${artist.id}`} className="flex min-w-0 items-center gap-3 text-lg font-medium text-ink-2 hover:text-accent"><span className="w-9 shrink-0"><ArtistPhoto artist={artist} /></span>{artist.name}</Link>
+          </div>
 
           <ul className="mt-4 flex flex-wrap gap-2" aria-label="Жанри">
             {album.tags.slice(0, 4).map((t) => (
@@ -117,7 +110,7 @@ function AlbumView({ albumId }: { albumId: string }) {
             <Button onClick={() => { toggleWant(album.id); toast(want ? "Прибрано зі «Хочу послухати»" : "Додано до «Хочу послухати»"); }} aria-pressed={want}>
               {want ? <BookmarkCheck size={17} className="text-accent" /> : <Bookmark size={17} />} Хочу послухати
             </Button>
-            <AddToList albumId={album.id} />
+            <AlbumHeart album={album} />
           </div>
         </div>
       </div>
@@ -165,7 +158,7 @@ function AlbumView({ albumId }: { albumId: string }) {
                 <h2 id="crowd" className="font-semibold">Рейтинг MusicMind</h2>
                 <p className="num text-sm text-ink-2">{stats.count > 0 ? <>середня {decimal(stats.avg)} · {count(stats.count, ["оцінка", "оцінки", "оцінок"])}</> : "Ваша оцінка буде першою"}</p>
               </div>
-              {stats.count > 0 && <ScoreBadge value={stats.shown} label={`Рейтинг MusicMind ${decimal(stats.shown)}`} />}
+              {stats.count > 0 && <ScoreBadge value={stats.avg} label={`Рейтинг MusicMind ${decimal(stats.avg)}`} />}
             </div>
             <Waveform distribution={stats.distribution} mine={mine} />
           </section>
@@ -173,20 +166,6 @@ function AlbumView({ albumId }: { albumId: string }) {
           <Editions album={album} />
           {db.me.role !== "user" && <AlbumTools album={album} />}
 
-          <section aria-label="Слухати альбом">
-            {album.spotifyId && (
-              <iframe
-                title={`Плеєр Spotify: ${album.title}`}
-                src={`https://open.spotify.com/embed/album/${album.spotifyId}`}
-                className="h-[352px] w-full rounded-xl border-0"
-                allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-                loading="lazy"
-              />
-            )}
-            <a href={spotifyUrl} target="_blank" rel="noreferrer" className="mt-1 inline-flex h-8 items-center gap-2 text-sm text-ink-2 hover:text-ink">
-              Слухати в Spotify <ExternalLink size={15} aria-hidden="true" />
-            </a>
-          </section>
         </aside>
       </div>
 

@@ -12,12 +12,11 @@ export interface Artist {
   beginYear?: number;
   tags: TagWeight[];
   similar: { artistId: ID; match: number }[];
-  lastfmListeners: number;
 }
 
 export interface TagWeight {
   tag: string;
-  weight: number; // 0–100, як у album.getTopTags Last.fm
+  weight: number; // 0–100
 }
 
 export interface Track {
@@ -33,14 +32,14 @@ export interface Album {
   artistId: ID;
   year: number;
   primaryType: "album" | "ep" | "single";
-  spotifyId?: string | null;
   coverUrl?: string; // з Cover Art Archive; поки немає — генерується обкладинка-заглушка
   palette: [string, string, string]; // кольори для обкладинки-заглушки і підсвітки сторінки
   pattern: "rings" | "bands" | "grid" | "bloom" | "split";
   tags: TagWeight[];
   trackCount: number; // самі пісні приходять з деталями альбому
   editions: Edition[]; // приховані видання цього ж альбому
-  lastfmListeners: number;
+  /** Шанувальники на Deezer; 0 — не виміряно. */
+  listeners: number;
 }
 
 export interface Edition {
@@ -64,12 +63,10 @@ export interface User {
   role: "user" | "moderator" | "admin";
   joined: string;
   hue: number; // колір аватара-заглушки
-  avatarUrl?: string | null; // фото з профілю Spotify
-  lastfmUsername?: string;
+  avatarUrl?: string | null;
   top?: { albums: ID[]; songs: Song[] }; // вибрані вручну для картки
-  favorites: ID[]; // топ-4 альбоми профілю
+  favorites: ID[]; // альбоми з сердечком, найновіші перші
   blocked?: boolean;
-  spotify?: boolean; // connected Spotify; sent to signed-in users only
 }
 
 export interface Rating {
@@ -119,28 +116,10 @@ export interface AlbumDetails {
 
 export interface Notification {
   id: ID;
-  kind: "rating" | "reply" | "release";
+  kind: "follow" | "round";
   date: string;
   read: boolean;
   actor: { username: string; displayName: string } | null;
-  album: { id: ID; title: string; coverUrl: string | null; artist: string };
-  score: number | null;
-  text: string | null;
-}
-
-export interface MusicList {
-  id: ID;
-  userId: ID;
-  title: string;
-  description?: string;
-  ranked: boolean;
-  items: { albumId: ID; note?: string }[];
-}
-
-export interface Listen {
-  userId: ID;
-  albumId: ID;
-  plays: number;
 }
 
 export interface Report {
@@ -159,33 +138,25 @@ export interface Report {
 export interface AlbumStats {
   avg: number;
   count: number;
-  weighted: number;
-  /** What the UI shows: 0 until the album has at least one rating. */
-  shown: number;
   distribution: number[]; // 10 кошиків: 0.5, 1.0 … 5.0
-}
-
-export interface Integration {
-  enabled: boolean;
-  connected?: boolean;
-  username?: string;
-  lastSync?: string | null;
 }
 
 /** Відповідь GET /api/v1/snapshot. */
 export interface Snapshot {
-  me: (User & { email: string }) | null;
+  me: (User & { email: string; birthDate: string | null; genres: string[] }) | null;
   albums: Album[];
   artists: Artist[];
   users: User[];
   ratings: Rating[];
   reviews: ReviewMark[];
-  lists: MusicList[];
-  listens: Listen[];
   reports: Report[];
   following: ID[];
-  weekly: { albumId: ID; since: string } | null;
+  /** personal — дібраний за жанрами людини; інакше спільний, його бачать гості. */
+  daily: { albumId: ID; since: string; personal: boolean } | null;
   /** Мої оцінки окремих пісень. */
   trackRatings: { id: ID; trackId: ID; albumId: ID; score: number }[];
-  integrations: { lastfm: Integration; spotify: Integration };
+  /** Виконавці, яких я вибрав як улюблених. */
+  favouriteArtists: ID[];
+  /** Альбоми, знайдені саме для мене: радимо лише з них. Порожньо, доки пошуку ще не було. */
+  advised: ID[];
 }

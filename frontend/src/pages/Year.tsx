@@ -10,16 +10,15 @@ import { CARD_HEIGHT, CARD_WIDTH, saveCanvas } from "@/lib/topCard";
 import { drawYearCard, type YearCardData } from "@/lib/yearCard";
 
 interface Summary {
-  year: number; ratings: number; avgScore: number; plays: number;
-  albums: { id: string; title: string; artist: string; coverUrl: string | null; score: number | null; plays: number }[];
-  artists: { id: string; name: string; imageUrl: string | null; plays: number }[];
+  year: number; ratings: number; avgScore: number;
+  albums: { id: string; title: string; artist: string; coverUrl: string | null; score: number }[];
+  artists: { id: string; name: string; imageUrl: string | null }[];
   genres: { tag: string; share: number }[];
 }
 type Kind = "album" | "artist" | "genre" | "score";
 const kinds = [
   { value: "album", label: "Альбом" }, { value: "artist", label: "Артист" }, { value: "genre", label: "Жанр" }, { value: "score", label: "Бал" },
 ] as const;
-const plays = (n: number) => count(n, ["прослуховування", "прослуховування", "прослуховувань"]);
 const ratings = (n: number) => count(n, ["оцінка", "оцінки", "оцінок"]);
 
 /** Що намалювати на картці; null — даних для неї за рік немає. */
@@ -27,20 +26,20 @@ function cardOf(s: Summary, kind: Kind, username: string): YearCardData | null {
   const base = { year: s.year, username, coverUrls: s.albums.map((a) => a.coverUrl) };
   const [album] = s.albums, [artist] = s.artists, [genre] = s.genres;
   if (kind === "album") {
-    return album ? { ...base, title: "Альбом року", main: album.title, sub: `${album.artist} · бал ${fmt(album.score ?? 0)}`,
-      rows: s.albums.slice(1).map((a) => ({ title: `${a.title}, ${a.artist}`, value: fmt(a.score ?? 0) })) } : null;
+    return album ? { ...base, title: "Альбом року", main: album.title, sub: `${album.artist} · бал ${fmt(album.score)}`,
+      rows: s.albums.slice(1).map((a) => ({ title: `${a.title}, ${a.artist}`, value: fmt(a.score) })) } : null;
   }
   if (kind === "artist") {
-    return artist ? { ...base, title: "Артист року", main: artist.name, sub: artist.plays ? plays(artist.plays) : "За вашими оцінками",
+    return artist ? { ...base, title: "Артист року", main: artist.name, sub: "За вашими оцінками",
       coverUrls: [artist.imageUrl ?? s.albums.find((a) => a.artist === artist.name)?.coverUrl ?? null, ...base.coverUrls], round: true,
-      rows: s.artists.slice(1).map((a) => ({ title: a.name, value: a.plays ? String(a.plays) : "" })) } : null;
+      rows: s.artists.slice(1).map((a) => ({ title: a.name, value: "" })) } : null;
   }
   if (kind === "genre") {
     return genre ? { ...base, title: "Жанр року", figure: percent(genre.share), main: genre.tag, sub: "Частка вашого смаку за рік",
       rows: s.genres.slice(1).map((g) => ({ title: g.tag, value: percent(g.share) })) } : null;
   }
-  return s.ratings ? { ...base, title: "Середній бал", figure: decimal(s.avgScore), main: ratings(s.ratings), sub: s.plays ? plays(s.plays) : "за рік",
-    rows: s.albums.slice(0, 4).map((a) => ({ title: `${a.title}, ${a.artist}`, value: fmt(a.score ?? 0) })) } : null;
+  return s.ratings ? { ...base, title: "Середній бал", figure: decimal(s.avgScore), main: ratings(s.ratings), sub: "за рік",
+    rows: s.albums.slice(0, 4).map((a) => ({ title: `${a.title}, ${a.artist}`, value: fmt(a.score) })) } : null;
 }
 
 export default function YearPage() {

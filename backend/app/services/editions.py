@@ -1,6 +1,6 @@
 """Editions of one album: "Meteora (Deluxe Edition)" belongs to "Meteora".
 
-An edition stays in the database and points at the main album. Ratings, reviews, plays and list entries move to the
+An edition stays in the database and points at the main album. Ratings, reviews and list entries move to the
 main album; what moved is written to `merge_log`, so a wrong merge can be undone. When a person rated both editions the
 newer rating counts and the older one stays with the hidden edition: nothing is deleted.
 """
@@ -17,14 +17,14 @@ from app.models import (
     AlbumArtist,
     Artist,
     ArtistTag,
-    Listen,
-    ListItem,
+    DailyAlbum,
+    FavouriteArtist,
+    PersonalDaily,
     Rating,
     RatingHistory,
     Review,
     SimilarArtist,
     User,
-    WeeklyAlbum,
 )
 from app.repositories import catalog as repo
 from app.workers import queue
@@ -33,7 +33,8 @@ MARK = re.compile(r"\b(deluxe|remaster(ed)?|expanded|anniversary|bonus|edition|r
                   re.I)
 OTHER_MUSIC = re.compile(r"\b(live|unplugged|acoustic|instrumental|demos?|remix(es|ed)?|dj mix|feat)\b", re.I)
 BRACKETS = re.compile(r"\s*(\([^()]*\)|\[[^\[\]]*\])")
-TAIL = re.compile(r"\s+[-–—]\s+([^-–—]+)$")
+TAIL = re.compile(r"\s+[-–—/]\s+([^-–—/]+)$")
+NEW_MIX = re.compile(r"\b(19|20)\d\d remix\b", re.I)  # "(2004 Remix / Expanded Edition)" is the same album mixed again
 ROMAN = re.compile(r"\s+[-–—]\s+[IVXL]+$")  # "Rage Against The Machine - XX (20th Anniversary Special Edition)"
 # Concerts, collections, EPs, singles and remixes are never joined automatically
 SEPARATE = re.compile(r"\b(live|unplugged|greatest hits|best of|the best|the remixes|remix(es)?|наживо)\b"
@@ -42,7 +43,7 @@ SEPARATE_TYPES = {"live", "compilation", "remix", "dj-mix", "demo", "mixtape/str
 
 
 def is_mark(text: str) -> bool:
-    return bool(MARK.search(text)) and not OTHER_MUSIC.search(text)
+    return bool(MARK.search(text)) and not OTHER_MUSIC.search(NEW_MIX.sub("", text))
 
 
 def base_title(title: str) -> tuple[str, bool]:
@@ -214,27 +215,22 @@ async def merge(db: AsyncSession, edition: Album, main: Album) -> None:
     log["ratings"] = await _move_ratings(db, {edition.id: main.id})
     log["reviews"] = await _move_reviews(db, edition, main)
     log["ratings"] += await _move_ratings(db, await _songs(db, edition, main))
-    for name, model in (("history", RatingHistory), ("listens", Listen)):
-        log[name] = list(await db.scalars(update(model).where(model.album_id == edition.id).values(album_id=main.id)
-                                          .returning(model.id), execution_options=quiet))
-    log["weeks"] = [w.isoformat() for w in await db.scalars(
-        update(WeeklyAlbum).where(WeeklyAlbum.album_id == edition.id).values(album_id=main.id)
-        .returning(WeeklyAlbum.week), execution_options=quiet)]
+    log["history"] = list(await db.scalars(
+        update(RatingHistory).where(RatingHistory.album_id == edition.id).values(album_id=main.id)
+        .returning(RatingHistory.id), execution_options=quiet))
+    log["days"] = [d.isoformat() for d in await db.scalars(
+        update(DailyAlbum).where(DailyAlbum.album_id == edition.id).values(album_id=main.id)
+        .returning(DailyAlbum.day), execution_options=quiet)]
+    await db.execute(update(PersonalDaily).where(PersonalDaily.album_id == edition.id).values(album_id=main.id),
+                     execution_options=quiet)
 
-    has_main = set(await db.scalars(select(ListItem.list_id).where(ListItem.album_id == main.id)))
-    log["lists"] = []
-    for item in list(await db.scalars(select(ListItem).where(ListItem.album_id == edition.id))):
-        log["lists"].append([item.list_id, item.position, item.note])
-        await db.delete(item)
-        if item.list_id not in has_main:
-            db.add(ListItem(list_id=item.list_id, album_id=main.id, position=item.position, note=item.note))
     log["tops"] = []
     for user in list(await db.scalars(select(User).where(User.top["albums"].contains([edition.id])))):
         log["tops"].append([user.id, user.top["albums"]])
         albums = [main.id if a == edition.id else a for a in user.top["albums"]]
         user.top = user.top | {"albums": list(dict.fromkeys(albums))}
 
-    main.lastfm_listeners = max(main.lastfm_listeners or 0, edition.lastfm_listeners or 0)
+    main.deezer_fans = max(main.deezer_fans or 0, edition.deezer_fans or 0)
     main.cover_url = main.cover_url or edition.cover_url
     edition.main_album_id, edition.merge_log, edition.keep_separate = main.id, log, False
     await db.flush()
@@ -265,16 +261,8 @@ async def split(db: AsyncSession, edition: Album) -> Album:
     await db.execute(update(Review).where(Review.rating_id == Rating.id, Review.album_id == main.id,
                                           Rating.target_id == edition.id).values(album_id=edition.id),
                      execution_options=quiet)
-    for name, model in (("history", RatingHistory), ("listens", Listen)):
-        await db.execute(update(model).where(model.id.in_(log.get(name, []))).values(album_id=edition.id),
-                         execution_options=quiet)
-    for list_id, position, note in log.get("lists", []):
-        item = await db.get(ListItem, (list_id, main.id))
-        if item and (item.position, item.note) == (position, note):
-            await db.delete(item)
-            await db.flush()
-        if item:
-            db.add(ListItem(list_id=list_id, album_id=edition.id, position=position, note=note))
+    await db.execute(update(RatingHistory).where(RatingHistory.id.in_(log.get("history", [])))
+                     .values(album_id=edition.id), execution_options=quiet)
     for user_id, before in log.get("tops", []):
         user = await db.get(User, user_id)
         after = list(dict.fromkeys(main.id if a == edition.id else a for a in before))
@@ -287,16 +275,14 @@ async def split(db: AsyncSession, edition: Album) -> Album:
     return main
 
 
-async def listeners(db: AsyncSession, album_ids: list[str]) -> set[str]:
+async def raters(db: AsyncSession, album_ids: list[str]) -> set[str]:
     """People whose taste profile depends on these albums."""
-    rated = await db.scalars(select(Rating.user_id).where(Rating.target_id.in_(album_ids)))
-    heard = await db.scalars(select(Listen.user_id).where(Listen.album_id.in_(album_ids)))
-    return {*rated, *heard}
+    return set(await db.scalars(select(Rating.user_id).where(Rating.target_id.in_(album_ids))))
 
 
 async def recalculate(db: AsyncSession, album_ids: list[str]) -> None:
     await queue.enqueue("refresh_stats")
-    for user_id in await listeners(db, album_ids):
+    for user_id in await raters(db, album_ids):
         await queue.enqueue("recompute_profile", user_id)
 
 
@@ -306,7 +292,10 @@ async def merge_artists(db: AsyncSession, old: Artist, new: Artist) -> None:
     moved = list(await db.scalars(update(AlbumArtist).where(
         AlbumArtist.artist_id == old.id, AlbumArtist.album_id.not_in(theirs)).values(artist_id=new.id)
         .returning(AlbumArtist.album_id), execution_options={"synchronize_session": False}))
-    await db.execute(update(Listen).where(Listen.artist_id == old.id).values(artist_id=new.id))
+    fans = select(FavouriteArtist.user_id).where(FavouriteArtist.artist_id == new.id)
+    await db.execute(update(FavouriteArtist).where(
+        FavouriteArtist.artist_id == old.id, FavouriteArtist.user_id.not_in(fans)).values(artist_id=new.id),
+        execution_options={"synchronize_session": False})
     known = set(await db.scalars(select(SimilarArtist.similar_id).where(SimilarArtist.artist_id == new.id)))
     for link in list(await db.scalars(select(SimilarArtist).where(SimilarArtist.artist_id == old.id))):
         if link.similar_id not in known | {new.id}:

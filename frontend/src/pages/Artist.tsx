@@ -1,11 +1,14 @@
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { api } from "@/api/client";
 import { artistsById, useDb } from "@/api/db";
 import { QuickRate } from "@/components/AlbumRating";
 import { Backdrop } from "@/components/Backdrop";
 import { AlbumCard } from "@/components/cards";
 import { PhotoPicker } from "@/components/PhotoPicker";
 import { ArtistPhoto } from "@/components/ArtistPhoto";
-import { compact, count } from "@/lib/format";
+import { count } from "@/lib/format";
+import { useApp } from "@/store/app";
 import NotFound from "./NotFound";
 
 const countries: Record<string, string> = { GB: "Велика Британія", US: "США", IS: "Ісландія", IE: "Ірландія", FR: "Франція", UA: "Україна", AU: "Австралія", CA: "Канада" };
@@ -14,6 +17,22 @@ export default function ArtistPage() {
   const { id = "" } = useParams();
   const db = useDb();
   const artist = artistsById.get(id);
+  const known = !!artist;
+  const reload = useApp((s) => s.reload);
+  const [searching, setSearching] = useState(false);
+
+  // Решту дискографії сервер добирає з Deezer, коли сторінку відкривають уперше
+  useEffect(() => {
+    if (!known || !db.signedIn) return;
+    let active = true;
+    setSearching(true);
+    api<{ added: number }>(`/artists/${id}/albums`, "POST")
+      .then(({ added }) => (added ? reload() : undefined))
+      .catch(() => undefined)
+      .finally(() => { if (active) setSearching(false); });
+    return () => { active = false; };
+  }, [id, known, db.signedIn, reload]);
+
   if (!artist) return <NotFound />;
   const discography = db.albumsOf(artist.id);
   const similar = artist.similar
@@ -36,7 +55,6 @@ export default function ArtistPage() {
         {artist.beginYear && <> · з <span className="num">{artist.beginYear}</span></>}
       </p>
       <h1 className="mt-1 text-4xl font-semibold md:text-6xl md:leading-[1.02]">{artist.name}</h1>
-      {artist.lastfmListeners > 0 && <p className="num mt-3 text-ink-2">{compact(artist.lastfmListeners)} слухачів на Last.fm</p>}
       <ul className="mt-4 flex flex-wrap gap-2" aria-label="Жанри">
         {artist.tags.map((t) => (
           <li key={t.tag}><Link to={`/charts?genre=${encodeURIComponent(t.tag)}`} className="inline-flex h-8 items-center rounded-full bg-ink/10 px-3 text-sm text-ink hover:bg-ink/20">{t.tag}</Link></li>
@@ -58,13 +76,17 @@ export default function ArtistPage() {
       <div className="mt-12 grid grid-cols-1 gap-12 lg:grid-cols-[1fr_300px]">
         <section aria-labelledby="disco">
           <h2 id="disco" className="mb-2 text-xl font-semibold">Дискографія <span className="num font-normal text-ink-3">{discography.length}</span></h2>
-          <p className="mb-4 text-sm text-ink-3">Тут альбоми, які вже є в каталозі. Інші знайдіть через пошук: відкритий альбом з Apple Music одразу з’явиться тут.</p>
+          <p role="status" className="mb-4 text-sm text-ink-3">
+            {searching ? "Шукаємо інші альбоми…"
+              : db.signedIn ? "Студійні альбоми. Концертні записи не додаються."
+              : "Увійдіть, щоб сайт додав решту альбомів."}
+          </p>
           <div className="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-3">
             {discography.map((a) => {
               const s = db.stats(a.id);
               return (
                 <div key={a.id} className="min-w-0">
-                  <AlbumCard album={a} rating={s.count > 0 ? s.shown : undefined} />
+                  <AlbumCard album={a} rating={s.count > 0 ? s.avg : undefined} />
                   <div className="mt-2"><QuickRate album={a} /></div>
                 </div>
               );

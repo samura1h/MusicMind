@@ -11,31 +11,23 @@ FastAPI + PostgreSQL + Redis + ARQ, React + TypeScript + Vite.
 2. `docker compose up -d --build`
 3. Відкрийте http://127.0.0.1:8080 (Swagger: http://127.0.0.1:8080/docs).
 
-Демо-акаунти (пароль `SEED_PASSWORD`, типово `musicmind-demo`):
+Демо-акаунти створюються в порожній базі, якщо `SEED_DEMO` не дорівнює `false` (пароль `SEED_PASSWORD`, типово `musicmind-demo`):
 `sofia@example.com` (адмін), `marta@example.com` (модератор), `oleh@example.com`, `ihor@example.com`.
 10 тестових слухачів з аватарками й оцінками (`anna`, `dmytro`, `olena`, `taras`, `yulia`, `maksym`, `iryna`, `bohdan`, `katya`, `artem`, усі `@example.com`, той самий пароль) додає `docker compose exec backend python -m app.testers`.
 Сайт в інтернеті запускається інакше, без демо-даних: [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Ключі зовнішніх API
 
-Найпростіше для Spotify: запустіть `setup-spotify.ps1` (потрібен лише Client ID; секрет необов'язковий).
-Вхід через Spotify і бібліотека працюють для акаунтів, доданих у User Management (до 5).
-Чарти країн беруться з Apple Music і ключів не потребують.
-
-**Spotify** (власнику застосунку потрібен Premium, до 5 користувачів):
-1. https://developer.spotify.com/dashboard → Create app, API: Web API.
-2. Redirect URI: `http://127.0.0.1:8080/api/v1/integrations/spotify/callback`
-3. У User Management додайте email свого акаунта Spotify.
-4. Client ID і Client secret запишіть у `SPOTIFY_CLIENT_ID` і `SPOTIFY_CLIENT_SECRET`.
-
-**Last.fm** (необов'язково): https://www.last.fm/api/account/create → `LASTFM_API_KEY`.
+Ключі не потрібні: Apple Music, Deezer і MusicBrainz працюють без них. Реєстрація на сайті — лише з email.
 
 **MusicBrainz**: ключ не потрібен; у `MB_USER_AGENT` впишіть свій email.
 
 Після зміни `.env`: `docker compose up -d`.
 
-Демо-альбоми вже мають обкладинки (iTunes, Deezer) і, де вдалося перевірити, плеєр Spotify.
+Демо-альбоми вже мають обкладинки (iTunes, Deezer).
 Треклісти й дані MusicBrainz: `docker compose exec backend python -m app.seed --enrich`
+
+100 демо-слухачів (по 25 на рок, метал, поп і хіп-хоп; оцінки навколо середніх зі спільноти MusicBrainz): `docker compose exec backend python -m app.crowd`, прибрати: `python -m app.crowd remove`
 
 ## Резервна копія
 
@@ -61,9 +53,6 @@ docker compose start backend worker
 docker compose up -d                       # бекенд на http://127.0.0.1:8010
 cd frontend && npm install && npm run dev  # http://127.0.0.1:5173
 ```
-Spotify повертається на адресу з `FRONTEND_URL` (типово порт 8080). Щоб підключати його з dev-сервера,
-замініть у `.env` порт 8080 на 5173 у `FRONTEND_URL` і `SPOTIFY_REDIRECT_URI` та додайте цей URI в Spotify.
-
 ## Тести
 
 ```bash
@@ -84,11 +73,11 @@ cd .. && docker compose -f docker-compose.e2e.yml down
 
 - Дизайн — за DESIGN.md (темна тема, шрифт Onest), React 19.
 - Фронтенд отримує дані одним запитом `GET /api/v1/snapshot` і зберігає їх у Zustand; TanStack Query,
-  openapi-typescript, react-hook-form, zod і dnd-kit не використані (порядок у списку змінюється кнопками).
+  openapi-typescript, react-hook-form, zod і dnd-kit не використані.
 - Знімок не містить пісень і текстів рецензій: їх віддає `GET /albums/{id}/details`, коли відкрито альбом.
 - Формула (2.5) нормується між найменш і найбільш популярним альбомом: `(lg L - lg Lmin) / (lg Lmax - lg Lmin)`.
 - У формулі (2.6) косинус рахується лише за додатними компонентами профілю.
 - PDF-звіт формує fpdf2, а не WeasyPrint.
-- Дані seed вигадані (оцінки, рецензії, слухачі, історія); назви альбомів і артистів справжні.
+- Дані seed вигадані (оцінки, рецензії, кількість шанувальників); назви альбомів і артистів справжні.
 - Рекомендації: після імпорту воркер бере жанри виконавців з MusicBrainz (запасне джерело — iTunes) і додає
   альбоми схожих артистів із Deezer. Прослухані й оцінені альбоми не радяться.

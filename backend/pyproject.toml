@@ -5,7 +5,7 @@ requires-python = ">=3.12"
 dependencies = [
   "fastapi", "uvicorn[standard]", "sqlalchemy[asyncio]", "asyncpg", "alembic",
   "pydantic-settings", "pydantic[email]", "httpx", "redis", "arq", "bcrypt",
-  "pyjwt", "cryptography", "fpdf2", "tzdata",
+  "pyjwt", "fpdf2", "pillow", "tzdata",
 ]
 
 [project.optional-dependencies]
@@ -29,7 +29,7 @@ line-length = 120
 extend-exclude = ["alembic/versions"]
 
 [tool.setuptools.package-data]
-app = ["seed_data.json"]
+app = ["seed_data.json", "crowd_data.json"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]

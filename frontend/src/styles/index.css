@@ -63,6 +63,7 @@
 
   body {
     min-height: 100dvh;
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
     font-size: 15px;
     line-height: 1.5;
   }
@@ -97,6 +98,11 @@
   * {
     scrollbar-width: thin;
     scrollbar-color: var(--color-line-strong) transparent;
+  }
+
+  /* iPhone збільшує всю сторінку, коли в полі текст дрібніший за 16px */
+  @media (pointer: coarse) {
+    input, textarea, select { font-size: 16px !important; }
   }
 
   @media (prefers-reduced-motion: reduce) {

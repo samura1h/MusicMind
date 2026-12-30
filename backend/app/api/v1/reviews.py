@@ -9,8 +9,8 @@ from app.core.errors import AppError, forbidden, not_found
 from app.models import Rating, Report, Review, ReviewLike, ReviewReply, User
 from app.repositories import catalog as catalog_repo
 from app.schemas import ReplyIn, ReportIn, ReviewIn, ReviewPatch
-from app.services import notify, serialize
 from app.services import reviews as reviews_service
+from app.services import serialize
 from app.services.snapshot import is_moderator
 
 router = APIRouter(tags=["reviews"])
@@ -127,11 +127,9 @@ async def replies(review_id: str, db: DB, me: OptionalUser):
 
 @router.post("/reviews/{review_id}/replies", status_code=201)
 async def add_reply(review_id: str, data: ReplyIn, user: Writer, db: DB):
-    review = await _visible(db, review_id, user)
+    await _visible(db, review_id, user)
     reply = ReviewReply(review_id=review_id, user_id=user.id, body=data.body)
     db.add(reply)
-    await db.flush()
-    await notify.replied(db, review, reply)
     await db.commit()
     await db.refresh(reply)
     return serialize.reply(reply)

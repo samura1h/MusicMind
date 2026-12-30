@@ -11,17 +11,13 @@ from app.models import (
     Album,
     AlbumArtist,
     Artist,
-    ImportJob,
-    Listen,
-    ListItem,
-    MusicList,
     Rating,
     Review,
     Role,
     Track,
     User,
 )
-from app.services import editions, external, imports
+from app.services import editions, external
 from app.services.editions import base_title, choose_main, same_album
 from tests.conftest import sign_up
 
@@ -35,7 +31,9 @@ NOW = datetime(2026, 12, 25, 12, tzinfo=UTC)
     ("Tiny Music (Super Deluxe Edition) [2021 Remaster]", "Tiny Music"),
     ("Rage Against The Machine - XX (20th Anniversary Special Edition)", "Rage Against The Machine"),
     ("Weezer (Blue Album)", "Weezer (Blue Album)"), ("Stone Temple Pilots (2018)", "Stone Temple Pilots (2018)"),
-    ("3 (Remixes)", "3 (Remixes)"), ("Ten (Live)", "Ten (Live)"), ("(Deluxe)", "(Deluxe)")])
+    ("3 (Remixes)", "3 (Remixes)"), ("Ten (Live)", "Ten (Live)"), ("(Deluxe)", "(Deluxe)"),
+    ("Different Class / Deluxe Edition", "Different Class"),
+    ("Rust In Peace (2004 Remix / Expanded Edition)", "Rust In Peace"), ("Ten (Remix Edition)", "Ten (Remix Edition)")])
 def test_edition_marks(title, base):
     assert base_title(title) == (base, title != base)
 
@@ -89,9 +87,6 @@ async def state() -> dict:
                                                        Rating.updated_at))).tuples()),
             "reviews": sorted((await db.execute(select(Review.user_id, Review.album_id, Review.body,
                                                        Review.rating_id))).tuples()),
-            "listens": sorted((await db.execute(select(Listen.track_title, Listen.album_id))).tuples()),
-            "lists": sorted((await db.execute(select(ListItem.list_id, ListItem.album_id,
-                                                     ListItem.position))).tuples()),
             "tops": sorted((u.id, str(u.top)) for u in await db.scalars(select(User)))}
 
 
@@ -114,14 +109,6 @@ async def test_merge_moves_everything_and_split_returns_it(client):
         await rate(db, clara["id"], main, 2, 2, review="Second thoughts")
         await rate(db, boris["id"], songs[2].id, 4.5, 3, kind="track")
         await rate(db, boris["id"], songs[3].id, 0.5, 3, kind="track")
-        artist = await db.scalar(select(Artist.id))
-        db.add(Listen(user_id=anna["id"], artist_id=artist, album_id=deluxe, track_title="Once", played_at=NOW,
-                      source="spotify"))
-        db.add_all(lists := [MusicList(user_id=anna["id"], title=t) for t in ("one", "both")])
-        await db.flush()
-        db.add_all([ListItem(list_id=lists[0].id, album_id=deluxe, position=0),
-                    ListItem(list_id=lists[1].id, album_id=main, position=0),
-                    ListItem(list_id=lists[1].id, album_id=deluxe, position=1)])
         (await db.get(User, anna["id"])).top = {"albums": [deluxe, main], "songs": []}
         await db.commit()
     before = await state()
@@ -136,8 +123,6 @@ async def test_merge_moves_everything_and_split_returns_it(client):
     assert {r["userId"]: r["score"] for r in data["ratings"]} == {anna["id"]: 5, boris["id"]: 4, clara["id"]: 2}
     # boris rated one of two songs with 4.5: formula (2.8); the bonus song does not count
     assert next(r["value"] for r in data["ratings"] if r["userId"] == boris["id"]) == 4 + 0.5 * 1 / 2 * 0.5
-    assert data["listens"] == [{"userId": anna["id"], "albumId": main, "plays": 1}]
-    assert [x["items"] for x in data["lists"]] == [[{"albumId": main, "note": None}]] * 2
     assert next(u["top"]["albums"] for u in data["users"] if u["id"] == anna["id"]) == [main]
     details = (await client.get(f"{API}/albums/{deluxe}/details")).json()  # an old link opens the main album
     assert details["id"] == main
@@ -158,22 +143,13 @@ async def test_merge_moves_everything_and_split_returns_it(client):
         assert (await editions.attach(db, await db.get(Album, deluxe))).id == deluxe
 
 
-async def test_new_editions_join_on_import(client):
-    me = await sign_up(client, "anna")
+async def test_new_editions_join_on_import():
     async with Session() as db:
         deluxe = await external.add_album(db, artist="Band", title="Meteora (Deluxe)", cover_url="https://c/1")
-        item = {"artist": "Band", "track": "Numb", "played_at": NOW, "source": "spotify"}
-        plays = [item | {"album": "Meteora (Deluxe)"},
-                 item | {"album": "Meteora", "played_at": NOW - timedelta(hours=1),
-                         "meta": {"artist": "Band", "title": "Meteora", "cover_url": None, "spotify_id": "s" * 22}}]
-        for _ in range(2):  # the second import changes nothing
-            await imports.save_listens(db, ImportJob(user_id=me["id"], provider="spotify"), plays)
+        main = await external.add_album(db, artist="Band", title="Meteora", cover_url=None)
     async with Session() as db:
         albums = {a.title: a for a in await db.scalars(select(Album))}
-        main = albums["Meteora"]
         assert len(albums) == 2 and albums["Meteora (Deluxe)"].main_album_id == main.id and deluxe.id != main.id
-        assert set(await db.scalars(select(Listen.album_id))) == {main.id}
-        assert await db.scalar(select(func.count()).select_from(Listen)) == 2
         again = await external.add_album(db, artist="Band", title="Meteora (Deluxe)", cover_url=None)
         assert again.id == main.id
 

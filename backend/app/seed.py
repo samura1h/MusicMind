@@ -1,6 +1,6 @@
 """Demo data: `python -m app.seed` (add --enrich to fetch covers and tracks from MusicBrainz).
 
-Album and artist names are real; ratings, reviews, listeners and listening history are made up.
+Album and artist names are real; ratings, reviews and numbers of fans are made up.
 """
 
 import asyncio
@@ -10,7 +10,7 @@ import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 
 from app.core.config import get_settings
 from app.core.db import Session
@@ -23,9 +23,6 @@ from app.models import (
     Artist,
     ArtistTag,
     Follow,
-    Listen,
-    ListItem,
-    MusicList,
     Rating,
     Report,
     Review,
@@ -55,12 +52,12 @@ async def seed() -> None:
         password = hash_password(get_settings().seed_password)
         for i, u in enumerate(data["users"]):
             db.add(User(id=real(u["id"]), email=f"{u['username']}@example.com", username=u["username"],
-                        password_hash=password, display_name=u["displayName"], bio=u.get("bio", ""),
+                        password_hash=password, display_name=u["displayName"], bio=u.get("bio", ""), genres=u["genres"],
                         role=Role(u["role"]), created_at=datetime.fromisoformat(u["joined"]).replace(tzinfo=UTC)
                         + timedelta(seconds=i)))
         for a in data["artists"]:
             db.add(Artist(id=real(a["id"]), name=a["name"], country=a.get("country"), type=a["type"],
-                          begin_year=a.get("beginYear"), lastfm_listeners=a["lastfmListeners"]))
+                          begin_year=a.get("beginYear")))
         await db.flush()
         for a in data["artists"]:
             await repo.set_tags(db, ArtistTag, "artist_id", real(a["id"]),
@@ -70,8 +67,8 @@ async def seed() -> None:
         names = {a["id"]: a["name"] for a in data["artists"]}
         for a in data["albums"]:
             album = Album(id=real(a["id"]), title=a["title"], release_year=a["year"],
-                          first_release_date=str(a["year"]), lastfm_listeners=a["lastfmListeners"])
-            album.cover_url, album.spotify_id = a.get("coverUrl"), a.get("spotifyId")
+                          first_release_date=str(a["year"]), deezer_fans=a["fans"])
+            album.cover_url = a.get("coverUrl")
             await repo.index_album(db, album, [names[a["artistId"]]])
             db.add(album)
             await db.flush()
@@ -101,25 +98,11 @@ async def seed() -> None:
                           rating_id=ratings[key], title=r.get("title"), body=r["body"], likes_count=r["likes"],
                           created_at=datetime.fromisoformat(r["date"]).replace(tzinfo=UTC)))
         await db.flush()
-        for entry in data["lists"]:
-            db.add(MusicList(id=real(entry["id"]), user_id=real(entry["userId"]), title=entry["title"],
-                             description=entry.get("description", ""), is_ranked=entry["ranked"]))
-            await db.flush()
-            for position, item in enumerate(entry["items"]):
-                db.add(ListItem(list_id=real(entry["id"]), album_id=real(item["albumId"]), position=position,
-                                note=item.get("note")))
         for r in data["reports"]:
             db.add(Report(reporter_id=real(r["reporterId"]), review_id=real(r["reviewId"]), reason=r["reason"],
                           status=r["status"]))
         for follower, followee in [("u-sofia", "u-marta"), ("u-sofia", "u-oleh"), ("u-oleh", "u-sofia")]:
             db.add(Follow(follower_id=real(follower), followee_id=real(followee)))
-        albums = {a["id"]: a for a in data["albums"]}
-        now = datetime.now(UTC).replace(microsecond=0)
-        for n, entry in enumerate(data["listens"]):
-            album = albums[entry["albumId"]]
-            db.add_all(Listen(user_id=real(entry["userId"]), artist_id=real(album["artistId"]),
-                              album_id=real(entry["albumId"]), track_title=album["title"], source="manual",
-                              played_at=now - timedelta(hours=7 * i + n)) for i in range(entry["plays"]))
         await db.commit()
         await ratings_repo.refresh_album_stats(db)
         for user in data["users"]:
@@ -128,9 +111,9 @@ async def seed() -> None:
 
 
 async def enrich() -> None:
-    """Attaches real covers, Spotify ids and missing track lists. Curated tags and numbers stay."""
+    """Attaches real covers and missing track lists. Curated tags and numbers stay."""
     async with Session() as db:
-        albums = list(await db.scalars(select(Album).where(or_(Album.mbid.is_(None), Album.spotify_id.is_(None)))))
+        albums = list(await db.scalars(select(Album).where(Album.mbid.is_(None))))
         artists = await repo.artists_of(db, [a.id for a in albums])
         have_tracks = set(await db.scalars(select(Track.album_id).distinct()))
         targets = [(a.id, a.mbid, a.title, artists[a.id][0].name) for a in albums if a.id in artists]
@@ -148,11 +131,10 @@ async def enrich() -> None:
                     mbid = found[0]["id"]
                 album = await db.get(Album, album_id)
                 album.mbid, album.cover_url = mbid, album.cover_url or coverart.front_cover_url(mbid)
-                album.spotify_id = album.spotify_id or await catalog.spotify_album_id(mbid)
                 if album_id not in have_tracks:
                     add_tracks(db, album_id, await musicbrainz.releases_of(mbid))
                 await db.commit()
-                log.info("enriched %s - %s (spotify: %s)", artist, title, bool(album.spotify_id))
+                log.info("enriched %s - %s", artist, title)
             except Exception as exc:
                 log.warning("could not enrich %s: %s", title, exc)
                 await db.rollback()

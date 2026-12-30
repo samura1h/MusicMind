@@ -3,10 +3,9 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter
 from sqlalchemy import func, select, update
 
-from app.core.config import get_settings
 from app.core.deps import DB, Moderator
 from app.core.errors import AppError, forbidden, not_found
-from app.integrations import deezer, lastfm
+from app.integrations import deezer
 from app.models import (
     Album,
     ApiRequestLog,
@@ -19,8 +18,8 @@ from app.models import (
     Role,
     User,
 )
-from app.schemas import Flag, MergeIn, PhotoIn, ReportDecision, WeeklyIn
-from app.services import editions, weekly
+from app.schemas import DailyIn, Flag, MergeIn, PhotoIn, ReportDecision
+from app.services import daily, editions
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -89,10 +88,10 @@ async def split_album(album_id: str, mod: Moderator, db: DB):
     return {"id": album_id}
 
 
-@router.put("/weekly")
-async def put_weekly(data: WeeklyIn, mod: Moderator, db: DB):
+@router.put("/daily")
+async def put_daily(data: DailyIn, mod: Moderator, db: DB):
     album = await editions.root(db, await _album(db, data.album_id))
-    await weekly.put(db, album.id)
+    await daily.put(db, album.id)
     return {"albumId": album.id}
 
 
@@ -158,7 +157,6 @@ async def api_health(mod: Moderator, db: DB):
     ).where(log.created_at >= since).group_by(log.provider))
     data = {p: {"requests": n, "p50": None if p50 is None else round(p50), "cache": hits / n, "errors": err / n}
             for p, n, p50, hits, err in rows}
-    s = get_settings()
-    enabled = {"musicbrainz": True, "lastfm": lastfm.enabled(), "spotify": s.spotify_ready}
+    names = ("musicbrainz", "deezer", "apple")
     empty = {"requests": 0, "p50": None, "cache": None, "errors": None}
-    return [{"provider": name, "enabled": on, **data.get(name, empty)} for name, on in enabled.items()]
+    return [{"provider": name, **data.get(name, empty)} for name in names]

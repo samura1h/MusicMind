@@ -11,9 +11,9 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Index,
+    LargeBinary,
     Numeric,
     String,
-    Text,
     UniqueConstraint,
     func,
 )
@@ -56,11 +56,21 @@ class User(Base):
     display_name: Mapped[str] = mapped_column(String(80))
     avatar_url: Mapped[str | None]
     bio: Mapped[str] = mapped_column(String(300), default="")
+    birth_date: Mapped[date | None]  # optional and shown to the person only
     # {"albums": [album id], "songs": [{id, title, artist, coverUrl}]}, at most five of each
     top: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+    # keys of services/genres.GENRES chosen after the registration
+    genres: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
     role: Mapped[Role] = mapped_column(Enum(Role, name="role"), default=Role.user)
     is_blocked: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = created()
+
+
+class Avatar(Base):
+    """Kept in the database, so that the daily backup covers it."""
+    __tablename__ = "avatars"
+    user_id: Mapped[str] = fk("users.id", primary_key=True)
+    image: Mapped[bytes] = mapped_column(LargeBinary)
 
 
 class RefreshToken(Base):
@@ -70,21 +80,6 @@ class RefreshToken(Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     expires_at: Mapped[datetime]
     revoked: Mapped[bool] = mapped_column(default=False)
-
-
-class ExternalAccount(Base):
-    __tablename__ = "external_accounts"
-    __table_args__ = (UniqueConstraint("user_id", "provider"),
-                      UniqueConstraint("provider", "external_id", name="uq_external_identity"))
-    id: Mapped[str] = pk()
-    user_id: Mapped[str] = fk("users.id")
-    provider: Mapped[str] = mapped_column(String(16))
-    external_username: Mapped[str] = mapped_column(String(128))
-    external_id: Mapped[str | None] = mapped_column(String(128))
-    access_token_enc: Mapped[str | None] = mapped_column(Text)
-    refresh_token_enc: Mapped[str | None] = mapped_column(Text)
-    expires_at: Mapped[datetime | None]
-    last_sync_at: Mapped[datetime | None]
 
 
 class Follow(Base):
@@ -105,10 +100,32 @@ class Artist(Base):
     country: Mapped[str | None] = mapped_column(String(2))
     begin_year: Mapped[int | None]
     end_year: Mapped[int | None]
-    lastfm_listeners: Mapped[int] = mapped_column(default=0)
-    lastfm_playcount: Mapped[int] = mapped_column(Numeric(14, 0, asdecimal=False), default=0)
     image_url: Mapped[str | None]
     fetched_at: Mapped[datetime | None]
+    albums_loaded_at: Mapped[datetime | None]  # when the whole discography was last looked up
+
+
+class FavouriteArtist(Base):
+    """Picked by the person; affects the recommendations only."""
+    __tablename__ = "favourite_artists"
+    user_id: Mapped[str] = fk("users.id", primary_key=True)
+    artist_id: Mapped[str] = fk("artists.id", primary_key=True)
+    position: Mapped[int]
+
+
+class FavouriteAlbum(Base):
+    """The heart on an album. A rating alone does not make a favourite."""
+    __tablename__ = "favourite_albums"
+    user_id: Mapped[str] = fk("users.id", primary_key=True)
+    album_id: Mapped[str] = fk("albums.id", primary_key=True, index=True)
+    created_at: Mapped[datetime] = created()
+
+
+class AdvisedAlbum(Base):
+    """The catalogue is shared, but an album is recommended only to the people it was found for."""
+    __tablename__ = "advised_albums"
+    user_id: Mapped[str] = fk("users.id", primary_key=True)
+    album_id: Mapped[str] = fk("albums.id", primary_key=True, index=True)
 
 
 class Album(Base):
@@ -122,10 +139,10 @@ class Album(Base):
     first_release_date: Mapped[str | None] = mapped_column(String(10))
     release_year: Mapped[int | None]
     cover_url: Mapped[str | None]
-    spotify_id: Mapped[str | None] = mapped_column(String(22))
-    lastfm_listeners: Mapped[int] = mapped_column(default=0)
+    deezer_fans: Mapped[int] = mapped_column(default=0, server_default="0")  # the popularity in the formulas
     search_vector: Mapped[str | None] = mapped_column(TSVECTOR)
     fetched_at: Mapped[datetime | None]
+    original_checked_at: Mapped[datetime | None]  # when the first release date was looked up
     # another edition of the same album ("Deluxe", "Remastered"): only the main one is shown and rated
     main_album_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("albums.id", ondelete="SET NULL"), index=True)
@@ -250,36 +267,26 @@ class Notification(Base):
                       Index("ix_notifications_user_time", "user_id", "created_at"))
     id: Mapped[str] = pk()
     user_id: Mapped[str] = fk("users.id")
-    kind: Mapped[str] = mapped_column(String(16))  # rating, reply, release
+    kind: Mapped[str] = mapped_column(String(16))  # follow, round; older rows: rating, reply, release
     actor_id: Mapped[str | None] = fk("users.id", nullable=True)
-    album_id: Mapped[str] = fk("albums.id")
+    album_id: Mapped[str | None] = fk("albums.id", nullable=True)  # none for a new round or follower
     reply_id: Mapped[str | None] = fk("review_replies.id", nullable=True)
     read_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = created()
 
 
-class WeeklyAlbum(Base):
-    __tablename__ = "weekly_albums"
-    week: Mapped[date] = mapped_column(primary_key=True)  # its Monday
+class DailyAlbum(Base):
+    __tablename__ = "daily_albums"
+    day: Mapped[date] = mapped_column(primary_key=True)
     album_id: Mapped[str] = fk("albums.id")
 
 
-class MusicList(Base):
-    __tablename__ = "lists"
-    id: Mapped[str] = pk()
-    user_id: Mapped[str] = fk("users.id", index=True)
-    title: Mapped[str] = mapped_column(String(120))
-    description: Mapped[str] = mapped_column(String(1000), default="")
-    is_public: Mapped[bool] = mapped_column(default=True)
-    is_ranked: Mapped[bool] = mapped_column(default=False)
-
-
-class ListItem(Base):
-    __tablename__ = "list_items"
-    list_id: Mapped[str] = fk("lists.id", primary_key=True)
-    album_id: Mapped[str] = fk("albums.id", primary_key=True)
-    position: Mapped[int]
-    note: Mapped[str | None] = mapped_column(String(300))
+class PersonalDaily(Base):
+    """Album of the day of one person, chosen by their genres."""
+    __tablename__ = "personal_daily_albums"
+    user_id: Mapped[str] = fk("users.id", primary_key=True)
+    day: Mapped[date] = mapped_column(primary_key=True)
+    album_id: Mapped[str] = fk("albums.id", index=True)
 
 
 class Report(Base):
@@ -294,31 +301,6 @@ class Report(Base):
     created_at: Mapped[datetime] = created()
 
 
-class Listen(Base):
-    __tablename__ = "listens"
-    __table_args__ = (
-        UniqueConstraint("user_id", "played_at", "track_title"),
-        Index("ix_listens_user_time", "user_id", "played_at"),
-    )
-    id: Mapped[str] = pk()
-    user_id: Mapped[str] = fk("users.id")
-    artist_id: Mapped[str] = fk("artists.id")
-    album_id: Mapped[str | None] = fk("albums.id", nullable=True)
-    track_title: Mapped[str] = mapped_column(String(500))
-    played_at: Mapped[datetime]
-    source: Mapped[str] = mapped_column(String(16))
-    duration_ms: Mapped[int | None]  # length of the track; Last.fm does not send it
-
-
-class ListenGap(Base):
-    """Plays Spotify could not return: it only keeps the last 50."""
-    __tablename__ = "listen_gaps"
-    id: Mapped[str] = pk()
-    user_id: Mapped[str] = fk("users.id", index=True)
-    started_at: Mapped[datetime]
-    ended_at: Mapped[datetime]
-
-
 class TasteProfile(Base):
     __tablename__ = "taste_profiles"
     user_id: Mapped[str] = fk("users.id", primary_key=True)
@@ -328,19 +310,6 @@ class TasteProfile(Base):
     avg_score: Mapped[float]
     ratings_count: Mapped[int]
     computed_at: Mapped[datetime] = created()
-
-
-class ImportJob(Base):
-    __tablename__ = "import_jobs"
-    id: Mapped[str] = pk()
-    user_id: Mapped[str] = fk("users.id", index=True)
-    provider: Mapped[str] = mapped_column(String(16))
-    status: Mapped[str] = mapped_column(String(10), default="queued")
-    items_total: Mapped[int] = mapped_column(default=0)
-    items_done: Mapped[int] = mapped_column(default=0)
-    error: Mapped[str | None] = mapped_column(Text)
-    started_at: Mapped[datetime] = created()
-    finished_at: Mapped[datetime | None]
 
 
 class ApiRequestLog(Base):

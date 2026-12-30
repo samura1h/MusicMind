@@ -1,6 +1,16 @@
+from datetime import UTC, date, datetime
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, EmailStr, Field, StringConstraints, field_validator
+from pydantic import AfterValidator, BaseModel, EmailStr, Field, StringConstraints, field_validator, model_validator
+
+
+def _birth_date(value: date) -> date:
+    if not date(1900, 1, 1) <= value <= datetime.now(UTC).date():
+        raise ValueError("Перевірте дату народження")
+    return value
+
+
+BirthDate = Annotated[date, AfterValidator(_birth_date)]
 
 
 class Register(BaseModel):
@@ -8,10 +18,24 @@ class Register(BaseModel):
     password: str = Field(min_length=8, max_length=72)
     username: str | None = Field(None, pattern=r"^[a-z0-9_]{3,32}$")
     display_name: str | None = Field(None, max_length=80)
+    birth_date: BirthDate | None = None
 
 
 class Login(BaseModel):
     email: EmailStr
+    password: str = Field(max_length=72)
+
+
+class Forgot(BaseModel):
+    email: EmailStr
+
+
+class Reset(BaseModel):
+    token: str = Field(max_length=100)
+    password: str = Field(min_length=8, max_length=72)
+
+
+class AccountRemoval(BaseModel):
     password: str = Field(max_length=72)
 
 
@@ -47,7 +71,7 @@ class MergeIn(BaseModel):
     into: str = Field(max_length=36)
 
 
-class WeeklyIn(BaseModel):
+class DailyIn(BaseModel):
     album_id: str = Field(max_length=36)
 
 
@@ -61,26 +85,11 @@ class ReportIn(BaseModel):
     reason: str = Field(min_length=3, max_length=300)
 
 
-class ListIn(BaseModel):
-    title: str = Field(min_length=1, max_length=120)
-    description: str = Field("", max_length=1000)
-    is_public: bool = True
-    is_ranked: bool = False
-
-
-class ListItemIn(BaseModel):
-    album_id: str
-    note: str | None = Field(None, max_length=300)
-
-
 class ProfilePatch(BaseModel):
     display_name: str | None = Field(None, min_length=1, max_length=80)
     username: str | None = Field(None, pattern=r"^[a-z0-9_]{3,32}$")
     bio: str | None = Field(None, max_length=300)
-
-
-class LastfmIn(BaseModel):
-    username: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_-]{1,30}$")
+    birth_date: BirthDate | None = None  # an explicit null removes it
 
 
 class ReportDecision(BaseModel):
@@ -91,20 +100,25 @@ class Flag(BaseModel):
     value: bool = True
 
 
-Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+class ArtistPick(BaseModel):
+    """An artist of the catalogue or of Deezer; `genre` is where the person met them."""
+    id: str | None = Field(None, max_length=36)
+    deezer: int | None = Field(None, gt=0, lt=10**12)
+    genre: str | None = Field(None, max_length=20)
+
+    @model_validator(mode="after")
+    def one_source(self):
+        if (self.id is None) == (self.deezer is None):
+            raise ValueError("either id or deezer is needed")
+        return self
 
 
-class HistoryPlay(BaseModel):
-    artist: Name
-    track: Name
-    album: str | None = Field(None, max_length=2000)
-    at: AwareDatetime
-    ms: int = Field(ge=30_000, le=86_400_000)  # shorter ones are skips
+MAX_FAVOURITES = 30
 
 
-class HistoryIn(BaseModel):
-    plays: list[HistoryPlay] = Field(max_length=2000)
-    last: bool = False  # the final part: the taste profile is recalculated after it
+class ArtistsIn(BaseModel):
+    artists: list[ArtistPick] = Field(max_length=MAX_FAVOURITES)
+    genres: list[Annotated[str, StringConstraints(max_length=20)]] | None = Field(None, max_length=20)
 
 
 class TopIn(BaseModel):

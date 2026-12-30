@@ -12,6 +12,26 @@ UKRAINIAN = str.maketrans({
     "я": "ia", "ё": "e", "ы": "y", "э": "e", "ъ": ""})
 
 
+# "Live Through This" and "Live Forever" are studio albums, so the word alone is not enough
+CONCERT = re.compile(
+    r"\blive\W*(at|from|around|sessions?|tour|album|version|recordings?|shit|sh\Wt|(&|and) (acoustic|loud|rare))\b"
+    r"|^live (in|on)\b|^live\W*:|[(\[–—-][^)\]]*\blive\b|(?<!to )(?<!long )(?<!we )(?<!i )\blive\W*$"
+    r"|\bunplugged\b|\bin concert\b|\bнаживо\b|^\d{4}[.-]\d{2}[.-]\d{2}", re.I)
+
+
+def is_live(title: str) -> bool:
+    """A concert recording, as far as the title tells."""
+    return bool(CONCERT.search(title))
+
+
+COLLECTION = re.compile(r"\b(greatest hits|best of|the best|the essential|anthology)\b", re.I)
+
+
+def is_collection(title: str) -> bool:
+    """Songs of other albums put together. Deezer often calls such a record an album."""
+    return bool(COLLECTION.search(title))
+
+
 def plain_name(name: str) -> str:
     """Undoes the decorative letter of "KoЯn"; other names stay as they are."""
     if LATIN.search(name.casefold()):
