@@ -9,7 +9,6 @@ import { DeleteAccount } from "@/components/DeleteAccount";
 import { BirthDateInput } from "@/components/BirthDateInput";
 import { ArtistPhoto } from "@/components/ArtistPhoto";
 import { Backdrop } from "@/components/Backdrop";
-import { Cover } from "@/components/Cover";
 import { Avatar, Button, EmptyState, Input, Label, Textarea, TextLink, useToast } from "@/components/ui";
 import { squarePhoto } from "@/lib/avatar";
 import { count, fullDate } from "@/lib/format";
@@ -78,7 +77,7 @@ export default function SettingsPage() {
     void perform("profile", () => api("/users/me", "PATCH", { display_name: form.name, username: form.nick, bio: form.bio, birth_date: form.birth || null }), "Профіль збережено");
   };
 
-  const covers = me.favorites.flatMap((id) => albumsById.get(id) ?? []).slice(0, 4);
+  const glow = me.favorites.map((id) => albumsById.get(id)).find(Boolean);
   const artists = db.favouriteArtists.map((id) => artistsById.get(id)!);
 
   return (
@@ -86,7 +85,7 @@ export default function SettingsPage() {
       <PageHeader title="Налаштування" />
       <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-14">
         <section aria-labelledby="preview" className="relative isolate overflow-hidden rounded-[var(--radius-lg)] border border-line bg-surface p-6 text-center shadow-[0_12px_32px_-8px_rgb(0_0_0/0.7)] lg:sticky lg:top-24">
-          {covers[0] && <Backdrop album={covers[0]} />}
+          {glow && <Backdrop album={glow} />}
           <h2 id="preview" className="text-sm font-normal text-ink-2">Так вас бачать інші</h2>
 
           <input ref={picker} type="file" accept="image/jpeg,image/png,image/webp" onChange={upload} className="hidden" aria-label="Фото профілю" />
@@ -100,9 +99,6 @@ export default function SettingsPage() {
           <p className="mt-4 break-words text-2xl font-semibold leading-tight tracking-[-0.02em]">{form.name.trim() || "Без імені"}</p>
           <p className="mt-1 break-all text-ink-3">@{form.nick || "нікнейм"}</p>
           <p className={`mt-3 whitespace-pre-line break-words text-[15px] ${form.bio.trim() ? "text-ink-2" : "text-ink-3"}`}>{form.bio.trim() || "Тут буде кілька слів про вас"}</p>
-          {covers.length > 0 && (
-            <div className="mt-5 grid grid-cols-4 gap-2" aria-hidden="true">{covers.map((a) => <Cover key={a.id} album={a} />)}</div>
-          )}
           <p className="num mt-4 text-sm text-ink-3">
             {count(db.ratingsOf(me.id).length, ["оцінка", "оцінки", "оцінок"])} · {count(db.reviewsBy(me.id).length, ["рецензія", "рецензії", "рецензій"])}
           </p>
