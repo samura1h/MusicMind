@@ -435,6 +435,35 @@ test("10 альбомів з піснями, а потім екран «Це в�
   await expect(quick).toHaveAttribute("aria-valuenow", "5");
 });
 
+test("за підхід не більше двох альбомів одного артиста", async ({ page }) => {
+  await pretend(page, () => "me");
+  await page.route("**/api/v1/snapshot", async (route) => {
+    const headers = { ...route.request().headers() };
+    delete headers.authorization;
+    const response = await route.fetch({ headers });
+    const data = await response.json();
+    data.me = { id: "me", username: "me", displayName: "me", email: "me@example.com", role: "user", joined: "2026-01-01", hue: 200, favorites: [], genres: ["rock"] };
+    data.users.push(data.me);
+    // Сім найпопулярніших альбомів — одного артиста, решта — різних
+    const tags = [{ tag: "rock", weight: 100 }];
+    data.albums.forEach((a: object, i: number) => Object.assign(a, { artistId: data.artists[i < 7 ? 0 : i - 6].id, tags, listeners: 10 ** (12 - i / 4) }));
+    data.artists.forEach((a: { similar: unknown[] }) => { a.similar = []; });
+    data.artists[23].tags = tags;
+    data.favouriteArtists = [data.artists[23].id];
+    data.ratings = [];
+    await route.fulfill({ response, json: data });
+  });
+  await page.goto("/");
+  const artists: string[] = [];
+  for (let n = 1; n <= 10; n++) {
+    await expect(page.getByText(`Альбом ${n} з 10`)).toBeVisible();
+    artists.push(await page.locator('section[aria-labelledby="next-title"] a[href^="/artist/"]').innerText());
+    await page.getByRole("button", { name: "Пропустити" }).click();
+  }
+  const times = artists.map((x) => artists.filter((y) => y === x).length);
+  expect(Math.max(...times)).toBe(2);
+});
+
 test("аватарка, а якщо фото не відкрилось — літера", async ({ page }) => {
   let url = "https://i.example.com/image/ok";
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><rect width="9" height="9" fill="red"/></svg>';
