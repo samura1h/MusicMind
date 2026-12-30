@@ -39,7 +39,7 @@ def to_pdf(name: str, stats: dict, profile: dict) -> bytes:
     pdf.ln(4)
     line(f"Оцінено альбомів: {len(stats['ratings'])}")
     line(f"Середня оцінка: {stats['avgScore']:.2f}".replace(".", ","))
-    line(f"Різноманітність смаку (2.4): {profile['diversity']:.2f}".replace(".", ","))
+    line("Різноманітність смаку (2.4): " + f"{profile['diversity']:.2f}".replace(".", ","))
     popular = profile["mainstream"]
     line("Мейнстримність (2.5): " + ("ще немає даних" if popular is None else f"{popular:.2f}".replace(".", ",")))
     if profile["topTags"]:

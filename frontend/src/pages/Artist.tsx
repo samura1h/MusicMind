@@ -7,7 +7,6 @@ import { Backdrop } from "@/components/Backdrop";
 import { AlbumCard } from "@/components/cards";
 import { PhotoPicker } from "@/components/PhotoPicker";
 import { ArtistPhoto } from "@/components/ArtistPhoto";
-import { HeartButton } from "@/components/HeartButton";
 import { count } from "@/lib/format";
 import { useApp } from "@/store/app";
 import NotFound from "./NotFound";
@@ -61,7 +60,6 @@ export default function ArtistPage() {
           <li key={t.tag}><Link to={`/charts?genre=${encodeURIComponent(t.tag)}`} className="inline-flex h-8 items-center rounded-full bg-ink/10 px-3 text-sm text-ink hover:bg-ink/20">{t.tag}</Link></li>
         ))}
       </ul>
-      <div className="mt-6"><HeartButton artist={artist} label /></div>
       {db.signedIn && discography.length > 0 && (
         <div className="mt-8 max-w-md">
           <p className="num font-medium">{mine === discography.length ? "Ви оцінили всю дискографію" : `Ви оцінили ${mine} з ${count(discography.length, ["альбому", "альбомів", "альбомів"])}`}</p>
@@ -104,7 +102,6 @@ export default function ArtistPage() {
                   <Link to={`/artist/${s.artistId}`} className="w-12 shrink-0" tabIndex={-1} aria-hidden="true"><ArtistPhoto artist={s.artist} /></Link>
                   <Link to={`/artist/${s.artistId}`} className="min-w-0 flex-1 truncate font-medium hover:text-accent">{s.artist.name}</Link>
                   <span className="num text-sm text-ink-3" title="Схожість артистів">{Math.round(s.match * 100)}%</span>
-                  <HeartButton artist={s.artist} />
                 </li>
               );
             })}

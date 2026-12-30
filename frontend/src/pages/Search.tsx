@@ -5,7 +5,6 @@ import type { Artist } from "@/api/types";
 import { GenreAlbums, GenreTiles } from "@/components/Genres";
 import { ArtistPhoto } from "@/components/ArtistPhoto";
 import { AlbumCard } from "@/components/cards";
-import { HeartButton } from "@/components/HeartButton";
 import { OnlineResults } from "@/components/OnlineResults";
 import { Avatar, EmptyState, Input, Segmented } from "@/components/ui";
 import { PageHeader } from "@/components/AppShell";
@@ -22,8 +21,6 @@ export function ArtistGrid({ artists }: { artists: Artist[] }) {
             <ArtistPhoto artist={a} className="text-4xl" />
             <span className="mt-3 block truncate text-center font-medium group-hover:text-accent">{a.name}</span>
           </Link>
-          {/* квадратна рамка розміром з фото, щоб сердечко стояло на його краю */}
-          <div className="pointer-events-none absolute inset-x-0 top-0 aspect-square"><HeartButton artist={a} className="pointer-events-auto absolute bottom-[4%] right-[4%]" /></div>
         </li>
       ))}
     </ul>

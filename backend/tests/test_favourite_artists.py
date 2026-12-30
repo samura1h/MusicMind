@@ -166,29 +166,3 @@ def test_picked_artists_in_2_7():
     vector, weights = mm.with_picked({"rock": 1.0}, {"a": 2.0}, {"a": [("rock", 50)], "b": [("doom", 100)]})
     assert vector == pytest.approx({"rock": 1.5, "doom": 0.5})  # rock is the main genre of "a"
     assert weights == {"a": 7.0, "b": 5.0}
-
-
-async def test_heart_adds_and_removes_one_artist(client, jobs):
-    ids, me = await catalogue(), await sign_up(client, "anna")
-
-    async def mine() -> list[str]:
-        return (await client.get(f"{API}/snapshot", headers=me["headers"])).json()["favouriteArtists"]
-
-    def url(name):
-        return f"{API}/users/me/artists/{ids[name]}"
-
-    assert (await client.put(url("ABBA"))).status_code == 401
-    for name in ("Ride", "ABBA", "Ride"):
-        assert (await client.put(url(name), headers=me["headers"])).status_code == 204
-    assert await mine() == [ids["Ride"], ids["ABBA"]] and len(jobs) == 2
-    assert (await client.delete(url("Ride"), headers=me["headers"])).status_code == 204
-    assert (await client.delete(url("Ride"), headers=me["headers"])).status_code == 204
-    assert await mine() == [ids["ABBA"]] and len(jobs) == 3
-    assert (await client.put(f"{API}/users/me/artists/none", headers=me["headers"])).status_code == 404
-
-    async with Session() as db:
-        db.add_all(more := [Artist(name=f"Artist {n}") for n in range(30)])
-        await db.commit()
-        extra = [a.id for a in more]
-    answers = [(await client.put(f"{API}/users/me/artists/{i}", headers=me["headers"])).status_code for i in extra]
-    assert answers == [204] * 29 + [409] and len(await mine()) == 30

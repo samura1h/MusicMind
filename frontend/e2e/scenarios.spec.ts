@@ -178,20 +178,12 @@ test("налаштування: перегляд змінюється одраз
   await expect(page.getByText(`${name}@example.com`)).toBeVisible();
 });
 
-test("сердечко додає виконавця до улюблених і прибирає", async ({ page }) => {
+test("виконавців не можна додати до улюблених сердечком", async ({ page }) => {
   await register(page, `e2e_heart_${stamp}`);
   await page.goto("/search?q=Slowdive&tab=artists");
-  const heart = page.getByRole("button", { name: "Улюблений виконавець: Slowdive" });
-  await expect(heart).toHaveAttribute("aria-pressed", "false");
-  await heart.click();
-  await expect(page.getByText("Slowdive: додано до улюблених")).toBeVisible();
-  await expect(heart).toHaveAttribute("aria-pressed", "true");
-  await page.goto("/settings");
-  await page.getByRole("region", { name: "Оцінені виконавці" }).getByRole("link", { name: /Slowdive/ }).click();
-  await page.getByRole("button", { name: "В улюблених" }).click();
-  await expect(page.getByRole("button", { name: "Додати до улюблених" })).toBeVisible();
-  await page.goto("/settings");
-  await expect(page.getByText("Ви ще нікого не вибрали")).toBeVisible();
+  await page.getByRole("main").getByRole("link", { name: "Slowdive" }).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Slowdive" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /улюблен/i })).toHaveCount(0);
 });
 
 test("аватарка: завантажити, побачити в профілі, прибрати", async ({ page }) => {

@@ -203,3 +203,17 @@ def record(title, count, kind="album"):
 def test_right_record_is_picked(title, records, count):
     found = tracklist.pick(records, title)
     assert (found and found["count"]) == count
+
+
+async def test_report_shows_the_scores_of_the_site(client, album):
+    me = await sign_up(client, "anna")
+    async with Session() as db:
+        db.add_all(songs := [Track(album_id=album, title=f"Song {n}", position=n) for n in range(4)])
+        await db.commit()
+        ids = [s.id for s in songs]
+    for kind, target, score in (("album", album, 5), ("track", ids[0], 3)):
+        body = {"target_type": kind, "target_id": target, "score": score}
+        assert (await client.put(f"{API}/ratings", json=body, headers=me["headers"])).status_code == 200
+    stats = (await client.get(f"{API}/analytics/me/stats", headers=me["headers"])).json()
+    # 5 + 0.5 * 1/4 * (3 - 5) = 4.75
+    assert stats["avgScore"] == 4.75 and [r["score"] for r in stats["ratings"]] == [4.8]

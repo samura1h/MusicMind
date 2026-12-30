@@ -2,6 +2,7 @@
 
 from collections import Counter
 from datetime import UTC, datetime
+from math import floor
 from typing import NamedTuple
 
 from sqlalchemy import extract, func, select
@@ -194,7 +195,8 @@ async def recommendations(db: AsyncSession, user_id: str, limit: int = 20) -> li
 
 
 async def year_stats(db: AsyncSession, user_id: str, year: int) -> dict:
-    """Numbers for the "My music year" report."""
+    """Numbers for the "My music year" report; the scores are the ones the site shows, with songs (2.8)."""
+    values = await ratings_repo.album_scores(db, user_id)
     ratings = list(await db.scalars(ratings_repo.shown_ratings(Rating).where(
         Rating.user_id == user_id, extract("year", Rating.updated_at) == year)))
     ids = [r.target_id for r in ratings]
@@ -202,11 +204,11 @@ async def year_stats(db: AsyncSession, user_id: str, year: int) -> dict:
     artists = await catalog_repo.artists_of(db, ids)
     rows = [{"title": albums[r.target_id].title,
              "artist": ", ".join(a.name for a in artists.get(r.target_id, [])),
-             "year": albums[r.target_id].release_year, "score": r.score,
+             "year": albums[r.target_id].release_year, "score": floor(values[r.target_id] * 10 + 0.5) / 10,
              "date": r.updated_at.date().isoformat()}
             for r in ratings if r.target_id in albums]
     return {"year": year, "ratings": sorted(rows, key=lambda x: (-x["score"], x["title"])),
-            "avgScore": mm.mean(r.score for r in ratings)}
+            "avgScore": mm.mean(values[i] for i in ids)}
 
 
 async def year_summary(db: AsyncSession, user_id: str, year: int) -> dict:

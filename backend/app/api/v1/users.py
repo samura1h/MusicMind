@@ -20,7 +20,7 @@ from app.models import (
 )
 from app.repositories import catalog as catalog_repo
 from app.repositories import ratings as ratings_repo
-from app.schemas import MAX_FAVOURITES, AccountRemoval, ArtistsIn, ProfilePatch, TopIn
+from app.schemas import AccountRemoval, ArtistsIn, ProfilePatch, TopIn
 from app.services import accounts, avatars, daily, editions, genres, notify, serialize, snapshot
 from app.workers import queue
 
@@ -130,38 +130,6 @@ async def put_artists(data: ArtistsIn, user: Writer, db: DB):
             await queue.enqueue("refresh_recommendations", user.id)
     await db.commit()
     return {"artists": ids}
-
-
-async def _advise_later(user_id: str) -> None:
-    # several hearts in a row are answered by one refresh; today's album stays
-    await queue.enqueue("refresh_recommendations", user_id, _defer_by=60, _job_id=f"advice:{user_id}")
-
-
-@router.put("/users/me/artists/{artist_id}", status_code=204)
-async def add_artist(artist_id: str, user: Writer, db: DB):
-    """The heart on an artist: one more favourite at the end of the list."""
-    if await db.get(Artist, artist_id) is None:
-        raise not_found("Виконавця не знайдено")
-    await db.scalar(select(User.id).where(User.id == user.id).with_for_update())  # quick clicks wait for each other
-    mine = {a.id for a in await catalog_repo.picked_artists(db, user.id)}
-    if artist_id in mine:
-        return
-    if len(mine) >= MAX_FAVOURITES:
-        raise AppError(409, "too_many", f"Улюблених може бути до {MAX_FAVOURITES}. Приберіть когось і спробуйте ще раз")
-    last = await db.scalar(select(func.max(FavouriteArtist.position)).where(FavouriteArtist.user_id == user.id))
-    await db.execute(insert(FavouriteArtist).values(
-        user_id=user.id, artist_id=artist_id, position=0 if last is None else last + 1).on_conflict_do_nothing())
-    await db.commit()
-    await _advise_later(user.id)
-
-
-@router.delete("/users/me/artists/{artist_id}", status_code=204)
-async def remove_artist(artist_id: str, user: Writer, db: DB):
-    removed = await db.execute(delete(FavouriteArtist).where(
-        FavouriteArtist.user_id == user.id, FavouriteArtist.artist_id == artist_id))
-    await db.commit()
-    if removed.rowcount:
-        await _advise_later(user.id)
 
 
 @router.put("/users/me/albums/{album_id}", status_code=204)

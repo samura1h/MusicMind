@@ -8,7 +8,7 @@ import { AlbumRating, QuickRate, useRate } from "@/components/AlbumRating";
 import { AlbumTools, Editions } from "@/components/Editions";
 import { RatingHistory } from "@/components/RatingHistory";
 import { ArtistPhoto } from "@/components/ArtistPhoto";
-import { AlbumHeart, HeartButton } from "@/components/HeartButton";
+import { AlbumHeart } from "@/components/AlbumHeart";
 import { Backdrop } from "@/components/Backdrop";
 import { Sleeve } from "@/components/Sleeve";
 import { AddToList } from "@/components/AddToList";
@@ -89,7 +89,6 @@ function AlbumView({ albumId }: { albumId: string }) {
           <h1 className="mt-1 break-words text-3xl font-semibold md:text-5xl md:leading-[1.05]">{album.title}</h1>
           <div className="mt-3 flex items-center gap-3">
             <Link to={`/artist/${artist.id}`} className="flex min-w-0 items-center gap-3 text-lg font-medium text-ink-2 hover:text-accent"><span className="w-9 shrink-0"><ArtistPhoto artist={artist} /></span>{artist.name}</Link>
-            <HeartButton artist={artist} />
           </div>
 
           <ul className="mt-4 flex flex-wrap gap-2" aria-label="Жанри">
@@ -112,7 +111,7 @@ function AlbumView({ albumId }: { albumId: string }) {
             <Button onClick={() => { toggleWant(album.id); toast(want ? "Прибрано зі «Хочу послухати»" : "Додано до «Хочу послухати»"); }} aria-pressed={want}>
               {want ? <BookmarkCheck size={17} className="text-accent" /> : <Bookmark size={17} />} Хочу послухати
             </Button>
-            <AlbumHeart album={album} label />
+            <AlbumHeart album={album} />
             <AddToList albumId={album.id} />
           </div>
         </div>

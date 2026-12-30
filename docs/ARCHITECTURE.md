@@ -311,7 +311,6 @@ s^{*}_{u,a} = s_{u,a} + \lambda \cdot \frac{k_{u,a}}{n_a} \cdot (\bar{t}_{u,a} -
 | catalog | `GET /charts?period=all\|year\|month&genre=&year=` | Г | Чарт за середньою оцінкою |
 | external | `POST /artists/{id}/albums` | К | Добирає з Deezer альбоми артиста, яких ще немає (раз на 30 днів); без концертів, синглів, EP і збірок |
 | users | `PUT /users/me/artists` | К | Улюблені виконавці, до 30 |
-| users | `PUT /users/me/artists/{id}`, `DELETE /users/me/artists/{id}` | К | Сердечко: додати чи прибрати одного улюбленого виконавця |
 | external | `GET /genres`, `GET /genres/{key}/artists`, `GET /search/artists` | Г | Жанри, їхні виконавці й пошук виконавця для першого вибору |
 | users | `PUT /users/me/avatar`, `DELETE /users/me/avatar`, `GET /users/{id}/avatar` | К / Г | Фото профілю до 1 МБ: сервер зберігає його заново як WebP без метаданих |
 | users | `PUT /users/me/top` | К | Топ 5 альбомів і пісень для картки профілю; картку малює браузер і зберігає як PNG |
