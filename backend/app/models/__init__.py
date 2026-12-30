@@ -121,6 +121,14 @@ class FavouriteAlbum(Base):
     created_at: Mapped[datetime] = created()
 
 
+class WantedAlbum(Base):
+    """«Хочу послухати»: only the person sees it."""
+    __tablename__ = "wanted_albums"
+    user_id: Mapped[str] = fk("users.id", primary_key=True)
+    album_id: Mapped[str] = fk("albums.id", primary_key=True, index=True)
+    created_at: Mapped[datetime] = created()
+
+
 class AdvisedAlbum(Base):
     """The catalogue is shared, but an album is recommended only to the people it was found for."""
     __tablename__ = "advised_albums"

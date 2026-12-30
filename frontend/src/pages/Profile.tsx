@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { GitCompareArrows, Heart, ListMusic, Star } from "lucide-react";
+import { Bookmark, GitCompareArrows, Heart, ListMusic, Star } from "lucide-react";
 import { api } from "@/api/client";
 import { albumsById, useDb } from "@/api/db";
 import type { Review } from "@/api/types";
@@ -12,19 +12,21 @@ import { Avatar, Button, EmptyState, Segmented, Skeleton } from "@/components/ui
 import { count, date, percent } from "@/lib/format";
 import NotFound from "./NotFound";
 
-type Tab = "ratings" | "loved" | "reviews";
+type Tab = "ratings" | "loved" | "want" | "reviews";
 
 export default function ProfilePage() {
   const { username = "" } = useParams();
   const db = useDb();
   const user = db.user(username);
   const toggleFollow = useApp((s) => s.toggleFollow);
+  const toggleWant = useApp((s) => s.toggleWant);
   const [tab, setTab] = useState<Tab>("ratings");
   if (!user) return <NotFound />;
 
   const isMe = user.id === db.me.id;
   const ratings = db.ratingsOf(user.id).slice().sort((a, b) => b.score - a.score);
   const loved = user.favorites.filter((id) => albumsById.has(id));
+  const want = db.wanted.flatMap((id) => albumsById.get(id) ?? []);
   const reviews = db.reviews.filter((r) => r.userId === user.id);
   const compat = isMe || !db.signedIn ? null : db.compat(db.me.id, user.id);
   const isFollowing = db.following.includes(user.id);
@@ -70,7 +72,8 @@ export default function ProfilePage() {
 
       <div className="mt-12">
         <Segmented<Tab> label="Розділ профілю" value={tab} onChange={setTab} options={[
-          { value: "ratings", label: "Оцінені" }, { value: "loved", label: "Улюблені" }, { value: "reviews", label: "Рецензії" },
+          { value: "ratings", label: "Оцінені" }, { value: "loved", label: "Улюблені" },
+          ...(isMe ? [{ value: "want" as const, label: "Хочу послухати" }] : []), { value: "reviews", label: "Рецензії" },
         ]} />
         <div className="mt-6">
           {tab === "ratings" && !ratings.length && <EmptyState icon={<Star size={22} />} title="Оцінених альбомів ще немає" />}
@@ -82,6 +85,18 @@ export default function ProfilePage() {
               {loved.map((id) => <AlbumCard key={id} album={albumsById.get(id)!} rating={db.valueOf(user.id, id)} />)}
             </div>
           )}
+          {isMe && tab === "want" && (want.length ? (
+            <div className="grid grid-cols-3 gap-x-4 gap-y-6 sm:grid-cols-4 lg:grid-cols-6">
+              {want.map((a) => (
+                <div key={a.id} className="min-w-0">
+                  <AlbumCard album={a} rating={db.stats(a.id).avg} />
+                  <Button size="sm" variant="ghost" className="-ml-3 mt-1" aria-label={`Прибрати: ${a.title}`} onClick={() => void toggleWant(a.id)}>Прибрати</Button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <EmptyState icon={<Bookmark size={22} />} title="Збережених альбомів ще немає">Натисніть «Хочу послухати» на сторінці альбому або в порадах.</EmptyState>
+          ))}
           {tab === "ratings" && ratings.length > 0 && (
             <div className="grid grid-cols-3 gap-x-4 gap-y-6 sm:grid-cols-4 lg:grid-cols-6">
               {ratings.map((r) => <AlbumCard key={r.albumId} album={albumsById.get(r.albumId)!} rating={r.score} />)}

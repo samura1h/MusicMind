@@ -1,42 +1,40 @@
 # MusicMind — фронтенд
 
-React 19 + TypeScript + Vite + Tailwind CSS 4. Темна дизайн-система «Нічна платівка» — див. `../DESIGN.md`.
+React 19 + TypeScript + Vite + Tailwind CSS 4. Дизайн-система «Нічна платівка» — [DESIGN.md](../DESIGN.md).
 
 ## Запуск
 
-Потрібен Node.js 20+.
+Потрібні Node.js 20.19+ або 22.12+ і бекенд: `docker compose up -d` у корені проєкту.
 
 ```bash
 cd frontend
 npm install
-npm run dev        # http://localhost:5173
-npm run build      # перевірка типів + продакшн-збірка в dist/
+npm run dev        # http://127.0.0.1:5173
+npm run build      # перевірка типів + збірка в dist/
+npx playwright test   # потрібен тестовий сайт на 8090, див. ../README.md
 ```
 
-## Демо-режим
+Запити `/api` у режимі розробки йдуть на `http://127.0.0.1:8010` (`vite.config.ts`).
 
-Поки немає бекенду, усі дані беруться з `src/api/mock-data.ts`: назви альбомів, артисти й роки — реальні, а оцінки, рецензії, користувачі та кількість слухачів — згенеровані. Ваші оцінки, рецензії й підписки зберігаються в localStorage (скинути: Налаштування → Демо-дані).
+## Звідки дані
 
-Математична модель (формули 2.1–2.7 з ARCHITECTURE.md) уже працює на фронтенді: `src/lib/model.ts`. На бекенді ті самі формули мають бути в `services/math_model.py` з однаковими результатами.
+- `GET /api/v1/snapshot` віддає каталог, оцінки й підписки одним запитом; сторінки читають їх через `useDb()` з `src/api/db.ts`.
+- Пісні, рецензії й історія оцінки приходять окремо, коли відкрито альбом (`src/api/details.ts`).
+- Дії (оцінити, підписатися, написати рецензію) — у `src/store/app.ts`.
+- «Не цікаво» і стан підходу зберігаються в localStorage, окремо для кожного акаунта.
 
-## Як підключити бекенд
-
-Сторінки читають дані лише через `useDb()` з `src/api/db.ts`. Для переходу на REST API:
-
-1. `npm i @tanstack/react-query openapi-typescript` і згенерувати типи з `http://localhost:8000/openapi.json`.
-2. Замінити функції в `src/api/db.ts` на хуки `useQuery` до ендпоінтів з розділу 6 ARCHITECTURE.md.
-3. Видалити `mock-data.ts` і демо-стан у `src/store/app.ts`, залишивши там лише UI-стан.
-
-Запити `/api` у режимі розробки проксіюються на `http://localhost:8000` (див. `vite.config.ts`).
+Формули (2.1)–(2.7) у `src/lib/model.ts` мають давати ті самі результати, що `backend/app/services/math_model.py`.
+Бал з урахуванням пісень (2.8) рахує сервер.
 
 ## Структура
 
 ```
 src/
-├── api/          типи, демо-дані, шар даних useDb()
-├── components/   дизайн-система: ui, RatingInput, Waveform, Cover, cards, charts, AppShell
-├── lib/          math model, форматування (кома, множина, шкала оцінок)
-├── pages/        12 екранів з розділу 7 ARCHITECTURE.md
-├── store/        стан демо-режиму (zustand + localStorage)
+├── api/          клієнт REST API, типи, шар даних useDb()
+├── components/   дизайн-система й блоки сторінок
+├── lib/          формули, групи жанрів, форматування, картки «Топ 5» і року
+├── pages/        сторінки
+├── store/        стан (zustand)
 └── styles/       токени @theme і базові стилі
+e2e/              сценарії Playwright
 ```

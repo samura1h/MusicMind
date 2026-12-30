@@ -274,19 +274,48 @@ async function pretend(page: Page, id: () => string) {
   });
 }
 
-test("«Хочу послухати» не переходить до іншого акаунта", async ({ page }) => {
-  let user = "first";
-  await pretend(page, () => user);
+test("«Хочу послухати» зберігається в акаунті: інший браузер бачить, інша людина ні", async ({ page, browser }) => {
+  const name = `e2e_want_${stamp}`;
+  await register(page, name);
   await openAlbum(page, "Loveless");
   const want = page.getByRole("button", { name: "Хочу послухати" });
   await want.click();
   await expect(want).toHaveAttribute("aria-pressed", "true");
-  user = "second";
+  await expect(page.getByText("Додано до «Хочу послухати»")).toBeVisible();
+
+  const other = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  await other.goto("/login");
+  await other.getByLabel("Email").fill(`${name}@example.com`);
+  await other.getByLabel("Пароль").fill(password);
+  const [answer] = await Promise.all([other.waitForResponse("**/api/v1/auth/login"), other.getByRole("button", { name: "Увійти", exact: true }).click()]);
+  expect(answer.status()).toBe(200);
+  await expect(other.getByRole("heading", { level: 1 })).toContainText(name, { timeout: 15_000 });
+  // Список старої версії, збережений у цьому браузері, переходить на сервер
+  const souvlaki = await other.evaluate(async () => {
+    const { albums } = await (await fetch("/api/v1/snapshot")).json();
+    const id = albums.find((a: { title: string }) => a.title === "Souvlaki").id;
+    const saved = JSON.parse(localStorage.getItem("musicmind")!);
+    saved.state.wantToListen = [id];
+    localStorage.setItem("musicmind", JSON.stringify(saved));
+    return id;
+  });
+  await other.goto(`/u/${name}`);
+  const tab = other.getByRole("tab", { name: "Хочу послухати" });
+  await tab.click();
+  await expect(other.getByRole("tab", { name: "Рецензії" })).toBeInViewport({ ratio: 1 });
+  const main = other.getByRole("main");
+  await expect(main.getByRole("link", { name: /Loveless/ })).toBeVisible();
+  await expect(main.locator(`a[href="/album/${souvlaki}"]`)).toBeVisible();
+  await expect.poll(() => other.evaluate(() => JSON.parse(localStorage.getItem("musicmind")!).state.wantToListen)).toEqual([]);
+  for (const title of ["Loveless", "Souvlaki"]) await other.getByRole("button", { name: `Прибрати: ${title}` }).click();
+  await expect(other.getByText("Збережених альбомів ще немає")).toBeVisible();
+  await other.waitForLoadState("networkidle");
+  await other.goto("/u/sofia");
+  await expect(other.getByRole("tab", { name: "Улюблені" })).toBeVisible();
+  await expect(tab).toHaveCount(0);
   await page.reload();
   await expect(want).toHaveAttribute("aria-pressed", "false");
-  user = "first";
-  await page.reload();
-  await expect(want).toHaveAttribute("aria-pressed", "true");
+  await other.context().close();
 });
 
 test("10 альбомів з піснями, а потім екран «Це все»", async ({ page }) => {
@@ -404,6 +433,35 @@ test("10 альбомів з піснями, а потім екран «Це в�
   const quick = page.getByRole("slider", { name: `Ваша оцінка альбому ${title}`, exact: true });
   await quick.press("End");
   await expect(quick).toHaveAttribute("aria-valuenow", "5");
+});
+
+test("за підхід не більше двох альбомів одного артиста", async ({ page }) => {
+  await pretend(page, () => "me");
+  await page.route("**/api/v1/snapshot", async (route) => {
+    const headers = { ...route.request().headers() };
+    delete headers.authorization;
+    const response = await route.fetch({ headers });
+    const data = await response.json();
+    data.me = { id: "me", username: "me", displayName: "me", email: "me@example.com", role: "user", joined: "2026-01-01", hue: 200, favorites: [], genres: ["rock"] };
+    data.users.push(data.me);
+    // Сім найпопулярніших альбомів — одного артиста, решта — різних
+    const tags = [{ tag: "rock", weight: 100 }];
+    data.albums.forEach((a: object, i: number) => Object.assign(a, { artistId: data.artists[i < 7 ? 0 : i - 6].id, tags, listeners: 10 ** (12 - i / 4) }));
+    data.artists.forEach((a: { similar: unknown[] }) => { a.similar = []; });
+    data.artists[23].tags = tags;
+    data.favouriteArtists = [data.artists[23].id];
+    data.ratings = [];
+    await route.fulfill({ response, json: data });
+  });
+  await page.goto("/");
+  const artists: string[] = [];
+  for (let n = 1; n <= 10; n++) {
+    await expect(page.getByText(`Альбом ${n} з 10`)).toBeVisible();
+    artists.push(await page.locator('section[aria-labelledby="next-title"] a[href^="/artist/"]').innerText());
+    await page.getByRole("button", { name: "Пропустити" }).click();
+  }
+  const times = artists.map((x) => artists.filter((y) => y === x).length);
+  expect(Math.max(...times)).toBe(2);
 });
 
 test("аватарка, а якщо фото не відкрилось — літера", async ({ page }) => {

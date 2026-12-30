@@ -13,6 +13,8 @@ import { cn } from "@/lib/cn";
 import { count, score as fmt, year } from "@/lib/format";
 import { nextRound } from "@/lib/rounds";
 
+const PER_ARTIST = 2; // стільки альбомів одного артиста за підхід
+
 /** Підбір з 10 альбомів, новий кожні 4 години: альбом загалом, його пісні, «Далі», а в кінці підсумок. */
 export function RateRound() {
   const db = useDb();
@@ -28,8 +30,11 @@ export function RateRound() {
     return () => clearInterval(timer);
   }, [syncRound, reload, db.me.id]);
 
-  const offered = useMemo(() => (db.signedIn ? db.recommendations(db.me.id).slice(0, 30).map((r) => r.album.id) : []), [db]);
-  const queue = offered.filter((id) => db.myScore(id) === undefined && !skipped.includes(id) && !round.includes(id));
+  const offered = useMemo(() => (db.signedIn ? db.recommendations(db.me.id).map((r) => r.album) : []), [db]);
+  // Поради перераховуються після кожної оцінки, тож пройдені альбоми артиста рахуємо тут
+  const met = (artistId: string) => round.filter((id) => albumsById.get(id)!.artistId === artistId).length;
+  const queue = offered.filter((a) => db.myScore(a.id) === undefined && !skipped.includes(a.id) && !round.includes(a.id) && met(a.artistId) < PER_ARTIST)
+    .slice(0, 30).map((a) => a.id);
   // Оцінений альбом лишається на екрані, доки не натиснуть «Далі»: можна оцінити ще й пісні
   const shown = current && albumsById.has(current) ? current : round.length < ROUND_SIZE ? queue[0] : undefined;
   const index = shown ? round.indexOf(shown) : -1; // -1 — ще не пройдений

@@ -14,6 +14,9 @@ DOMAIN=music.example.com
 SECRET_KEY=            # python3 -c "import secrets; print(secrets.token_urlsafe(48))"
 POSTGRES_PASSWORD=     # ще один випадковий рядок, лише літери й цифри
 MB_USER_AGENT=MusicMind/1.0 (ваша адреса)
+SMTP_HOST=             # пошта для «Забули пароль?»; для Gmail smtp.gmail.com
+SMTP_USER=
+SMTP_PASSWORD=         # пароль застосунку, а не пароль від пошти
 ```
 
 З типовим `SECRET_KEY` публічний сайт не запуститься. `POSTGRES_PASSWORD` діє лише для нової бази, тож задайте його до першого запуску.

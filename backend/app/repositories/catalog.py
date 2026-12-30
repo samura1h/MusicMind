@@ -15,6 +15,7 @@ from app.models import (
     SimilarArtist,
     Tag,
     Track,
+    WantedAlbum,
 )
 
 
@@ -34,6 +35,15 @@ async def loved_albums(db: AsyncSession) -> dict[str, list[str]]:
         if album_id not in result.setdefault(user_id, []):
             result[user_id].append(album_id)
     return result
+
+
+async def wanted_albums(db: AsyncSession, user_id: str) -> list[str]:
+    """Albums the person wants to listen to, the latest first; an edition counts as its main album."""
+    rows = await db.scalars(select(func.coalesce(Album.main_album_id, Album.id))
+                            .join(WantedAlbum, WantedAlbum.album_id == Album.id)
+                            .where(WantedAlbum.user_id == user_id)
+                            .order_by(WantedAlbum.created_at.desc(), Album.id))
+    return list(dict.fromkeys(rows))
 
 
 async def advised_albums(db: AsyncSession, user_id: str) -> set[str]:

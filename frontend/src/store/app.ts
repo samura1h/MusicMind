@@ -22,6 +22,7 @@ interface AppState {
   /** Пісні, рецензії й історія оцінки відкритих альбомів; null — не вдалося завантажити. */
   details: Record<string, AlbumDetails | null>;
   unread: number;
+  /** Список «Хочу послухати» старих версій сайту: після входу переходить на сервер. */
   wantToListen: string[];
   notInterested: string[];
   /** Альбоми, пропущені в блоці «оцініть» на головній. */
@@ -50,7 +51,7 @@ interface AppState {
   report: (reviewId: string, reason: string) => Promise<boolean>;
   toggleFollow: (username: string) => Promise<boolean>;
   run: (action: () => Promise<unknown>) => Promise<boolean>;
-  toggleWant: (albumId: string) => void;
+  toggleWant: (albumId: string) => Promise<boolean>;
   dismiss: (albumId: string) => void;
   restoreDismissed: () => void;
   skip: (albumId: string) => void;
@@ -60,13 +61,11 @@ interface AppState {
   syncRound: () => boolean;
 }
 
-const toggle = (list: string[], id: string) =>
-  list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
-
 const NO_MARKS: Marks = { wantToListen: [], notInterested: [], skipped: [], round: [], roundNo: 0 };
 
 const onScreen = new Map<string, number>();
 let requests = 0;
+let wanting: Promise<unknown> = Promise.resolve(); // швидкі натискання виконуються по черзі
 const latest = new Map<string, number>(); // повільна стара відповідь не має перекрити нову
 
 /** Позначки, поставлені виданню до об'єднання, переходять до головного альбому. */
@@ -111,6 +110,12 @@ export const useApp = create<AppState>()(
             const owner = switchOwner(s, data.me?.id ?? "");
             return { data, loadError: "", ...owner, ...toMain({ ...s, ...owner }, data) };
           });
+          const old = get().wantToListen;
+          if (data.me && old.length) {
+            // не вийшло — список лишається в браузері до наступного разу
+            const moved = await api<{ albums: string[] }>("/users/me/wanted", "POST", { albums: old.slice(-1000) }).catch(() => null);
+            if (moved) set((s) => (s.data?.me?.id === data.me!.id ? { wantToListen: [], data: { ...s.data, wanted: moved.albums } } : {}));
+          }
         } catch (e) {
           set({ loadError: e instanceof ApiError ? e.message : "Не вдалося з'єднатися з сервером." });
         }
@@ -192,7 +197,18 @@ export const useApp = create<AppState>()(
         const user = data!.users.find((u) => u.username === username)!;
         return api(`/users/${username}/follow`, data!.following.includes(user.id) ? "DELETE" : "POST");
       }),
-      toggleWant: (id) => set((s) => ({ wantToListen: toggle(s.wantToListen, id) })),
+      toggleWant: (id) => {
+        const { data } = get();
+        const saved = data?.wanted.includes(id);
+        // кнопка змінюється одразу, не чекаючи сервера
+        if (data?.me) set({ data: { ...data, wanted: saved ? data.wanted.filter((x) => x !== id) : [id, ...data.wanted] } });
+        const done = wanting.then(() => get().run(() => api(`/users/me/wanted/${id}`, saved ? "DELETE" : "PUT")));
+        wanting = done;
+        return done.then((ok) => {
+          if (!ok && data?.me) void get().reload(); // повертаємо те, що є на сервері
+          return ok;
+        });
+      },
       dismiss: (id) => set((s) => ({ notInterested: [...s.notInterested, id] })),
       restoreDismissed: () => set({ notInterested: [] }),
       // Пропущений альбом теж займає місце в підході

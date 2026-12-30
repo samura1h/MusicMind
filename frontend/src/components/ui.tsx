@@ -78,7 +78,7 @@ export function Segmented<T extends string>({ value, onChange, options, label }:
   value: T; onChange: (v: T) => void; options: { value: T; label: string }[]; label: string;
 }) {
   return (
-    <div role="tablist" aria-label={label} className="inline-flex rounded-[var(--radius-sm)] border border-line bg-surface p-0.5">
+    <div role="tablist" aria-label={label} className="inline-flex max-w-full overflow-x-auto rounded-[var(--radius-sm)] border border-line bg-surface p-0.5">
       {options.map((o) => (
         <button
           key={o.value}
@@ -86,7 +86,8 @@ export function Segmented<T extends string>({ value, onChange, options, label }:
           aria-selected={value === o.value}
           onClick={() => onChange(o.value)}
           className={cn(
-            "pressable h-8 rounded-[5px] px-3 text-sm",
+            "pressable h-8 shrink-0 whitespace-nowrap rounded-[5px] text-sm",
+            options.length > 3 ? "px-2 sm:px-3" : "px-3", // чотири вкладки мають уміститися на телефоні
             value === o.value ? "bg-overlay text-ink font-medium" : "text-ink-2 hover:text-ink",
           )}
         >

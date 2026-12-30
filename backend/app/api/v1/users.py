@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+
 from fastapi import APIRouter, Request, Response
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
@@ -17,10 +19,11 @@ from app.models import (
     Rating,
     Review,
     User,
+    WantedAlbum,
 )
 from app.repositories import catalog as catalog_repo
 from app.repositories import ratings as ratings_repo
-from app.schemas import AccountRemoval, ArtistsIn, ProfilePatch, TopIn
+from app.schemas import AccountRemoval, ArtistsIn, ProfilePatch, TopIn, WantedIn
 from app.services import accounts, avatars, daily, editions, genres, notify, serialize, snapshot
 from app.workers import queue
 
@@ -149,6 +152,35 @@ async def unlove_album(album_id: str, user: Writer, db: DB):
     await db.execute(delete(FavouriteAlbum).where(
         FavouriteAlbum.user_id == user.id, FavouriteAlbum.album_id.in_(same)))
     await db.commit()
+
+
+@router.put("/users/me/wanted/{album_id}", status_code=204)
+async def want_album(album_id: str, user: Writer, db: DB):
+    main = (await catalog_repo.main_ids(db, [album_id])).get(album_id)
+    if main is None:
+        raise not_found("Альбом не знайдено")
+    await db.execute(insert(WantedAlbum).values(user_id=user.id, album_id=main).on_conflict_do_nothing())
+    await db.commit()
+
+
+@router.delete("/users/me/wanted/{album_id}", status_code=204)
+async def unwant_album(album_id: str, user: Writer, db: DB):
+    same = select(Album.id).where(func.coalesce(Album.main_album_id, Album.id) == album_id)
+    await db.execute(delete(WantedAlbum).where(WantedAlbum.user_id == user.id, WantedAlbum.album_id.in_(same)))
+    await db.commit()
+
+
+@router.post("/users/me/wanted")
+async def import_wanted(data: WantedIn, user: Writer, db: DB):
+    """Adds the list kept in the browser before; albums that no longer exist are left out."""
+    known = await catalog_repo.main_ids(db, data.albums)
+    now = datetime.now(UTC)
+    mains = list(dict.fromkeys(known[a] for a in data.albums if a in known))
+    if rows := [{"user_id": user.id, "album_id": a, "created_at": now - timedelta(milliseconds=len(mains) - n)}
+                for n, a in enumerate(mains)]:  # the order is kept
+        await db.execute(insert(WantedAlbum).values(rows).on_conflict_do_nothing())
+        await db.commit()
+    return {"albums": await catalog_repo.wanted_albums(db, user.id)}
 
 
 @router.get("/users/{username}")

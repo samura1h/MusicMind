@@ -16,7 +16,6 @@ const PAGE = 12;
 export function Recommendations() {
   const db = useDb();
   const { toggleWant, dismiss, restoreDismissed } = useApp();
-  const want = useApp((s) => s.wantToListen);
   const hidden = useApp((s) => s.notInterested.length);
   const toast = useToast();
   const [genre, setGenre] = useState("");
@@ -57,7 +56,7 @@ export function Recommendations() {
       ) : (
         <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {recs.slice(0, shown).map((r) => {
-            const saved = want.includes(r.album.id);
+            const saved = db.wanted.includes(r.album.id);
             return (
               <li key={r.album.id} className="relative isolate flex gap-4 rounded-[var(--radius-lg)] border border-line bg-surface p-4">
                 <Backdrop album={r.album} />
@@ -74,7 +73,7 @@ export function Recommendations() {
                   <p className="mt-2 text-sm text-ink-2">{r.why[0].toUpperCase() + r.why.slice(1)}</p>
                   <p className="num mt-1 text-xs text-ink-3">Збіг з вашими жанрами {percent(r.genre)}{r.album.listeners > 0 && ` · ${count(r.album.listeners, ["слухач", "слухачі", "слухачів"])}`}</p>
                   <div className="mt-auto flex flex-wrap gap-1 pt-3">
-                    <Button size="sm" aria-pressed={saved} onClick={() => { toggleWant(r.album.id); toast(saved ? "Прибрано зі списку" : "Додано до «Хочу послухати»"); }}>
+                    <Button size="sm" aria-pressed={saved} onClick={() => { void toggleWant(r.album.id).then((ok) => { if (ok) toast(saved ? "Прибрано зі списку" : "Додано до «Хочу послухати»"); }); }}>
                       {saved ? <BookmarkCheck size={15} /> : <Bookmark size={15} />} Хочу послухати
                     </Button>
                     <Button size="sm" variant="ghost" onClick={() => { dismiss(r.album.id); toast("Більше не показуватимемо цей альбом"); }}>

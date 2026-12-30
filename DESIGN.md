@@ -141,6 +141,9 @@
 | `Replies` | `components/Replies.tsx` | Відповіді під рецензією: згорнуті, завантажуються після натискання; своя — «Видалити», чужа — «Поскаржитися» |
 | `Editions`, `AlbumTools` | `components/Editions.tsx` | Згорнутий список інших видань альбому; для модератора «Об'єднати з…», «Роз'єднати», «Зробити альбомом дня» |
 | `RatingHistory` | `components/RatingHistory.tsx` | Попередні оцінки альбому з датами, лише коли думка змінилася |
+| `GenreTiles`, `GenreAlbums` | `components/Genres.tsx` | Пошук без запиту: плитки груп жанрів, спершу «Ваші жанри»; у групі — піджанри, альбоми й артисти |
+| `CountryChart` | `components/CountryChart.tsx` | Чарт Apple Music вибраної країни |
+| `TasteFacts`, `BestRated`, `LifeMusic` | `components/TasteFacts.tsx`, `components/LifeMusic.tsx` | «Мій смак»: оцінки в цифрах і за жанрами, один цікавий факт з кнопкою «Інший факт», найвищі оцінки, «Музика вашого життя» за датою народження |
 | `YearCard` | `pages/Year.tsx`, `lib/yearCard.ts` | Картки підсумків року того ж розміру, що «Топ 5» |
 | `Waveform` | `components/Waveform.tsx` | Фірмова хвиля оцінок; `compact` — без підписів, для чартів |
 | `Cover` | `components/Cover.tsx` | Обкладинка з Cover Art Archive; поки її немає — абстрактна заглушка з кольорів альбому |

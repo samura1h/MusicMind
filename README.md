@@ -7,7 +7,7 @@ FastAPI + PostgreSQL + Redis + ARQ, React + TypeScript + Vite.
 
 Потрібен Docker Desktop.
 
-1. Скопіюйте `.env.example` у `.env` і заповніть ключі (див. нижче).
+1. Скопіюйте `.env.example` у `.env`, впишіть випадковий `SECRET_KEY` і свій email у `MB_USER_AGENT`.
 2. `docker compose up -d --build`
 3. Відкрийте http://127.0.0.1:8080 (Swagger: http://127.0.0.1:8080/docs).
 
@@ -20,7 +20,8 @@ FastAPI + PostgreSQL + Redis + ARQ, React + TypeScript + Vite.
 
 Ключі не потрібні: Apple Music, Deezer і MusicBrainz працюють без них. Реєстрація на сайті — лише з email.
 
-**MusicBrainz**: ключ не потрібен; у `MB_USER_AGENT` впишіть свій email.
+**Пошта** (необов'язково): щоб працювало «Забули пароль?», заповніть `SMTP_*`. Без пошти посилання дає
+`docker compose exec backend python -m app.accounts reset-link EMAIL`.
 
 Після зміни `.env`: `docker compose up -d`.
 
@@ -53,6 +54,7 @@ docker compose start backend worker
 docker compose up -d                       # бекенд на http://127.0.0.1:8010
 cd frontend && npm install && npm run dev  # http://127.0.0.1:5173
 ```
+
 ## Тести
 
 ```bash
@@ -67,16 +69,14 @@ cd frontend && npx playwright install chromium && npx playwright test
 cd .. && docker compose -f docker-compose.e2e.yml down
 ```
 
-Результати тестів: [docs/test-results.md](docs/test-results.md).
+Результати тестів: [docs/test-results.md](docs/test-results.md). Знімки екранів: [docs/screenshots](docs/screenshots).
 
-## Відмінності від docs/ARCHITECTURE.md (врахувати в записці)
+## Особливості реалізації (врахувати в записці)
 
-- Дизайн — за DESIGN.md (темна тема, шрифт Onest), React 19.
+- Дизайн — за [DESIGN.md](DESIGN.md): темна тема, шрифт Onest. Розділ 12 ARCHITECTURE.md — початковий план.
 - Фронтенд отримує дані одним запитом `GET /api/v1/snapshot` і зберігає їх у Zustand; TanStack Query,
   openapi-typescript, react-hook-form, zod і dnd-kit не використані.
 - Знімок не містить пісень і текстів рецензій: їх віддає `GET /albums/{id}/details`, коли відкрито альбом.
-- Формула (2.5) нормується між найменш і найбільш популярним альбомом: `(lg L - lg Lmin) / (lg Lmax - lg Lmin)`.
-- У формулі (2.6) косинус рахується лише за додатними компонентами профілю.
 - PDF-звіт формує fpdf2, а не WeasyPrint.
 - Дані seed вигадані (оцінки, рецензії, кількість шанувальників); назви альбомів і артистів справжні.
 - Рекомендації: після імпорту воркер бере жанри виконавців з MusicBrainz (запасне джерело — iTunes) і додає
